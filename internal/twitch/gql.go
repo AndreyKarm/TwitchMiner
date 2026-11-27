@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,7 +110,7 @@ func (g *GQL) Do(ctx context.Context, ops ...any) ([]map[string]any, error) {
 	backoff := NewBackoff(time.Minute)
 	singleRetry := true
 	for {
-		results, retry, err := g.attempt(ctx, body, names, &singleRetry)
+		results, wait, retry, err := g.attempt(ctx, body, names, &singleRetry)
 		if err != nil || !retry {
 			return results, err
 		}
@@ -117,44 +118,57 @@ func (g *GQL) Do(ctx context.Context, ops ...any) ([]map[string]any, error) {
 		if delay < 5*time.Second && !singleRetry {
 			delay = 5 * time.Second
 		}
+		delay = max(delay, wait)
 		if err := Sleep(ctx, delay); err != nil {
 			return nil, err
 		}
 	}
 }
 
+// gqlURL is Twitch's GraphQL endpoint; tests point it at a local server.
+var gqlURL = "https://gql.twitch.tv/gql"
+
+// maxRetryAfter caps how long a rate-limited request waits on Twitch's
+// Retry-After before trying again.
+const maxRetryAfter = 5 * time.Minute
+
 // attempt sends one request. names holds each operation's name, "" for
-// raw queries.
-func (g *GQL) attempt(ctx context.Context, body []byte, names []string, singleRetry *bool) ([]map[string]any, bool, error) {
+// raw queries. A retry may come with the least time to wait before it.
+func (g *GQL) attempt(ctx context.Context, body []byte, names []string, singleRetry *bool) ([]map[string]any, time.Duration, bool, error) {
 	count := len(names)
 	release, err := g.limiter.Acquire(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, false, err
 	}
 	header := g.auth.Headers(true)
 	header.Set("Content-Type", "application/json")
-	resp, err := g.http.Do(ctx, http.MethodPost, "https://gql.twitch.tv/gql", body, header)
+	resp, err := g.http.Do(ctx, http.MethodPost, gqlURL, body, header)
 	release()
 	if err != nil {
-		return nil, false, err
+		return nil, 0, false, err
 	}
-	if resp.Status == http.StatusUnauthorized {
+	switch resp.Status {
+	case http.StatusUnauthorized:
 		g.auth.Invalidate()
-		return nil, false, ErrUnauthorized
+		return nil, 0, false, ErrUnauthorized
+	case http.StatusTooManyRequests:
+		wait := retryAfter(resp.Header.Get("Retry-After"), time.Now())
+		slog.Warn("twitch is rate limiting requests; waiting", "retry_after", wait)
+		return nil, wait, true, nil
 	}
 
 	var results []map[string]any
 	if count == 1 {
 		var one map[string]any
 		if err := json.Unmarshal(resp.Body, &one); err != nil {
-			return nil, false, fmt.Errorf("gql: unreadable response (HTTP %d)", resp.Status)
+			return nil, 0, false, fmt.Errorf("gql: unreadable response (HTTP %d)", resp.Status)
 		}
 		results = []map[string]any{one}
 	} else if err := json.Unmarshal(resp.Body, &results); err != nil {
-		return nil, false, fmt.Errorf("gql: unreadable batch response (HTTP %d)", resp.Status)
+		return nil, 0, false, fmt.Errorf("gql: unreadable batch response (HTTP %d)", resp.Status)
 	}
 	if len(results) != count {
-		return nil, false, fmt.Errorf("gql: expected %d responses, got %d", count, len(results))
+		return nil, 0, false, fmt.Errorf("gql: expected %d responses, got %d", count, len(results))
 	}
 
 	for i, r := range results {
@@ -166,9 +180,9 @@ func (g *GQL) attempt(ctx context.Context, body []byte, names []string, singleRe
 			detail, _ := r["message"].(string)
 			if strings.EqualFold(msg, "Unauthorized") {
 				g.auth.Invalidate()
-				return nil, false, ErrUnauthorized
+				return nil, 0, false, ErrUnauthorized
 			}
-			return nil, false, &GQLError{Message: msg + ": " + detail}
+			return nil, 0, false, &GQLError{Message: msg + ": " + detail}
 		}
 		errs, _ := r["errors"].([]any)
 		if len(errs) == 0 {
@@ -184,14 +198,14 @@ func (g *GQL) attempt(ctx context.Context, body []byte, names []string, singleRe
 				if *singleRetry {
 					*singleRetry = false
 					slog.Warn("retrying gql request once", "error", msg, "operation", name)
-					return nil, true, nil
+					return nil, 0, true, nil
 				}
 				if msg == "PersistedQueryNotFound" {
 					g.setOutdated(names[i], true)
 				}
 				unhandled = append(unhandled, msg)
 			case "service timeout", "request cancelled", "service unavailable", "context deadline exceeded":
-				return nil, true, nil
+				return nil, 0, true, nil
 			case "server error":
 				// Partial failure: drop the broken field and keep the rest.
 				nullifyPath(r, e["path"])
@@ -200,11 +214,28 @@ func (g *GQL) attempt(ctx context.Context, body []byte, names []string, singleRe
 			}
 		}
 		if len(unhandled) > 0 {
-			return nil, false, &GQLError{Message: strings.Join(unhandled, "; ") + " (" + name + ")"}
+			return nil, 0, false, &GQLError{Message: strings.Join(unhandled, "; ") + " (" + name + ")"}
 		}
 		g.setOutdated(names[i], false)
 	}
-	return results, false, nil
+	return results, 0, false, nil
+}
+
+// retryAfter reads a Retry-After header, given in seconds or as an HTTP
+// date, capped at maxRetryAfter. A missing or unreadable header gives 0,
+// leaving the wait to the backoff.
+func retryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	var wait time.Duration
+	if secs, err := strconv.Atoi(v); err == nil {
+		wait = time.Duration(secs) * time.Second
+	} else if t, err := http.ParseTime(v); err == nil {
+		wait = t.Sub(now)
+	}
+	return min(max(wait, 0), maxRetryAfter)
 }
 
 // operationName reads the operation a reply names, for raw queries.

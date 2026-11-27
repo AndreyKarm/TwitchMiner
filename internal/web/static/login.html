@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="color-scheme" content="dark">
+	<title>Sign in · TwitchMiner</title>
+	<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap">
+	<link rel="stylesheet" href="/static/app.css">
+	<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+	<header class="topbar">
+		<div class="shell topbar-inner">
+			<span class="brand">
+				<img src="/static/favicon.svg" alt="" width="26" height="26">
+				<span>TwitchMiner</span>
+			</span>
+		</div>
+	</header>
+	<main class="shell">
+		<section class="login-view">
+			<div class="container">
+				<form class="card login-card signin-card" id="signin" novalidate>
+					<div class="card-header">
+						<h1>Sign in to the dashboard</h1>
+						<p>This dashboard is protected with a password.</p>
+					</div>
+					<label class="field">
+						<span>Password</span>
+						<input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
+					</label>
+					<p class="login-error" id="signin-error" role="alert" hidden></p>
+					<button type="submit" id="signin-submit">Sign in</button>
+				</form>
+			</div>
+		</section>
+	</main>
+	<script src="/static/login.js"></script>
+</body>
+</html>

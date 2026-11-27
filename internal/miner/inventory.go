@@ -255,6 +255,8 @@ func (m *Miner) claimDrop(ctx context.Context, d *Drop) bool {
 		claimedN, total := c.claimedCount()
 		m.print(fmt.Sprintf("Claimed drop: %s %s (%d/%d)", c.Game.Name, d.rewardsText(), claimedN, total))
 		claimed, completed := m.claimAlertsLocked(d)
+		record := claimRecordLocked(d, m.watching, time.Now())
+		m.goSafe("claim history", func() { m.recordClaim(record) })
 		m.goSafe("claim alert", func() { m.sendAlerts(config.AlertDropClaimed, claimed) })
 		if completed != nil {
 			m.goSafe("campaign alert", func() { m.sendAlerts(config.AlertCampaignCompleted, *completed) })

@@ -620,11 +620,13 @@ input[type="checkbox"] {
 }
 
 .statusbar[data-mode="paused"],
+.statusbar[data-mode="offhours"],
 .statusbar[data-mode="login"] {
   border-left-color: var(--warn);
 }
 
 .statusbar[data-mode="paused"] .mode-badge,
+.statusbar[data-mode="offhours"] .mode-badge,
 .statusbar[data-mode="login"] .mode-badge {
   color: var(--warn);
 }
@@ -1344,6 +1346,90 @@ a.campaign-title:hover {
   color: var(--warn);
 }
 
+/* ---------- history ---------- */
+
+.history-panel {
+  margin-bottom: 2.5rem;
+}
+
+/* A link styled like the ghost buttons in other panel headers. */
+.history-panel .panel-head a.btn {
+  padding: 0.45rem 0.8rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+
+.history-panel .panel-head a.btn:hover {
+  background: var(--surface-3);
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.history-list {
+  list-style: none;
+}
+
+.history-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "img body time";
+  align-items: center;
+  gap: 0 0.75rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.history-row .drop-img {
+  grid-area: img;
+}
+
+.history-body {
+  grid-area: body;
+}
+
+.history-time {
+  grid-area: time;
+}
+
+.history-row:first-child {
+  border-top: none;
+}
+
+.history-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.history-reward,
+.history-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-reward {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.history-meta {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.history-time {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- settings ---------- */
 
 /* Two fixed columns, each a stack, so short panels don't leave holes the
@@ -1380,6 +1466,32 @@ a.campaign-title:hover {
 
 .setting-group .toggle {
   margin-top: 1rem;
+}
+
+.setting-group .toggle-first {
+  margin-top: 0.5rem;
+}
+
+.hours-grid {
+  margin-top: 1rem;
+}
+
+/* The native clock icon is dark on this dark background. */
+input[type="time"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.8);
+}
+
+.signin-card .field {
+  text-align: left;
+  margin-bottom: 1rem;
+}
+
+.signin-card button {
+  width: 100%;
+}
+
+.signin-card .login-error {
+  text-align: left;
 }
 
 .subcard {
@@ -2032,5 +2144,28 @@ a.campaign-title:hover {
 
   .login-view .card {
     padding: 1.75rem 1.25rem;
+  }
+
+  /* The time moves under the names, so they get the full width. */
+  .history-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "img body"
+      "img time";
+  }
+}
+
+/* Five tabs fit across a phone only a little tighter. */
+@media (max-width: 420px) {
+  .tab,
+  .tab:where(:not(:disabled)):hover,
+  .tab:where(:not(:disabled)):active {
+    padding: 0.8rem 0.32rem;
+    font-size: 0.8rem;
+  }
+
+  .tab::after {
+    left: 0.32rem;
+    right: 0.32rem;
   }
 }

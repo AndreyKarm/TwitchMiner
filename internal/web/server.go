@@ -3,9 +3,12 @@ package web
 import (
 	"context"
 	"embed"
+	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,17 +27,52 @@ type Server struct {
 	miner    *miner.Miner
 	settings *config.Store
 	mux      *http.ServeMux
+	gate     *gate
+	hosts    []string
+}
+
+// Options configures the dashboard server.
+type Options struct {
+	// DataDir holds the key that signs dashboard sessions.
+	DataDir string
+	// AllowedHosts are extra host names the dashboard answers to, beyond IP
+	// addresses and local names, such as a reverse proxy's public name.
+	AllowedHosts []string
 }
 
 // NewServer builds the dashboard routes.
-func NewServer(hub *Hub, m *miner.Miner, settings *config.Store) *Server {
-	s := &Server{hub: hub, miner: m, settings: settings, mux: http.NewServeMux()}
+func NewServer(hub *Hub, m *miner.Miner, settings *config.Store, opts Options) *Server {
+	s := &Server{
+		hub:      hub,
+		miner:    m,
+		settings: settings,
+		mux:      http.NewServeMux(),
+		gate:     newGate(settings, opts.DataDir),
+		hosts:    opts.AllowedHosts,
+	}
 	static, _ := fs.Sub(staticFiles, "static")
 
 	s.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		http.ServeFileFS(w, r, static, "index.html")
 	})
+	s.mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
+		if !s.gate.enabled() || s.gate.allowed(r) {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, static, "login.html")
+	})
+	s.mux.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]bool{"password": s.gate.enabled(), "signed_in": s.gate.allowed(r)})
+	})
+	s.mux.HandleFunc("POST /api/login", s.guard(s.login))
+	s.mux.HandleFunc("POST /api/signout", s.guard(func(w http.ResponseWriter, r *http.Request) {
+		clearSession(w, r)
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	}))
+	s.mux.HandleFunc("GET /api/history.csv", s.historyCSV)
 	s.mux.Handle("GET /static/", http.StripPrefix("/static/", noCache(http.FileServerFS(static))))
 	// 503 when the miner has stopped working, so container health reflects
 	// the miner and not just this web server.
@@ -84,7 +122,72 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
+	if !hostAllowed(r.Host, s.hosts) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprintf(w, "TwitchMiner's dashboard doesn't answer to the name %q. This protects it from websites that point "+
+			"their own domain at it. Open the dashboard by its IP address, or allow this name by starting TwitchMiner "+
+			"with -hosts %s (or TWITCHMINER_HOSTS=%s).\n", r.Host, hostName(r.Host), hostName(r.Host))
+		return
+	}
+	if !openPath(r.URL.Path) && !s.gate.allowed(r) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in to the dashboard first"})
+		} else {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+		}
+		return
+	}
 	s.mux.ServeHTTP(w, r)
+}
+
+// hostName strips the port from a Host header.
+func hostName(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
+	return host
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "password required"})
+		return
+	}
+	if err := s.gate.login(w, r, req.Password); err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "That password isn't right."})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// historyCSV downloads every claimed drop as a spreadsheet.
+func (s *Server) historyCSV(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="twitchminer-claimed-drops.csv"`)
+	w.Header().Set("Cache-Control", "no-store")
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"Claimed at", "Game", "Campaign", "Drop", "Rewards", "Channel"})
+	for _, c := range s.miner.ClaimHistory() {
+		cw.Write([]string{
+			c.Time.Local().Format("2006-01-02 15:04:05"),
+			csvCell(c.Game), csvCell(c.Campaign), csvCell(c.Drop), csvCell(c.Rewards), csvCell(c.Channel),
+		})
+	}
+	cw.Flush()
+}
+
+// csvCell keeps a spreadsheet from running text that starts like a formula.
+// Campaign and drop names come from Twitch.
+func csvCell(v string) string {
+	if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+		return "'" + v
+	}
+	return v
 }
 
 // guard rejects cross-site writes, and reads that spend the Twitch login.
@@ -113,10 +216,15 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unreadable request"})
 		return
 	}
+	before := s.settings.PasswordHash()
 	next, err := s.settings.Patch(body)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "settings": next.Public()})
 		return
+	}
+	// Setting a password signs out every other browser; keep this one in.
+	if hash := next.DashboardPasswordHash; hash != "" && hash != before {
+		s.gate.setSession(w, r, hash)
 	}
 	s.miner.SettingsChanged(next)
 	writeJSON(w, http.StatusOK, next.Public())
@@ -217,6 +325,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			}
 			flusher.Flush()
 		case <-keepalive.C:
+			// A password set or changed since this stream opened ends it,
+			// and the browser then has to sign in.
+			if !s.gate.allowed(r) {
+				return
+			}
 			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
 				return
 			}

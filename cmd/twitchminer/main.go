@@ -16,8 +16,12 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
+	// Mining hours use the local time zone. The Docker image has no zone
+	// database, so embed one for TZ to work there.
+	_ "time/tzdata"
 
 	"github.com/AndreyKarm/TwitchMiner/internal/config"
 	"github.com/AndreyKarm/TwitchMiner/internal/miner"
@@ -50,6 +54,8 @@ func run() error {
 	dataDir := flag.String("data", envOr("TWITCHMINER_DATA", "data"), "directory for settings, login and the log file")
 	open := flag.Bool("open", os.Getenv("TWITCHMINER_NO_BROWSER") == "", "open the dashboard in a browser on start")
 	tray := flag.Bool("tray", trayAvailable && os.Getenv("TWITCHMINER_NO_TRAY") == "", "show a system tray icon (Windows only)")
+	hosts := flag.String("hosts", os.Getenv("TWITCHMINER_HOSTS"), "comma-separated extra host names the dashboard answers to, such as a reverse proxy's")
+	password := flag.String("password", os.Getenv("TWITCHMINER_PASSWORD"), "dashboard password (overrides the one set in the dashboard)")
 	verbose := flag.Bool("v", false, "verbose logging")
 	version := flag.Bool("version", false, "print the version and exit")
 	healthcheck := flag.Bool("healthcheck", false, "check that a running dashboard on -addr responds, then exit")
@@ -69,15 +75,20 @@ func run() error {
 	if *verbose {
 		level = slog.LevelDebug
 	}
-	logFile := openLogFile(filepath.Join(*dataDir, "twitchminer.log"))
-	if logFile != nil {
-		defer logFile.Close()
+	logOut := openLogFile(filepath.Join(*dataDir, "twitchminer.log"))
+	if logOut != nil {
+		defer logOut.Close()
 	}
-	slog.SetDefault(slog.New(slog.NewTextHandler(teeWriter{os.Stderr, logFile}, &slog.HandlerOptions{Level: level})))
+	slog.SetDefault(slog.New(slog.NewTextHandler(teeWriter{os.Stderr, logOut}, &slog.HandlerOptions{Level: level})))
 
 	settings, err := config.LoadStore(filepath.Join(*dataDir, "settings.json"))
 	if err != nil {
 		return err
+	}
+	if *password != "" {
+		if err := settings.FixPassword(*password); err != nil {
+			return fmt.Errorf("dashboard password: %w", err)
+		}
 	}
 	s := settings.Get()
 
@@ -98,7 +109,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: web.NewServer(hub, m, settings), ReadHeaderTimeout: 10 * time.Second}
+	handler := web.NewServer(hub, m, settings, web.Options{DataDir: *dataDir, AllowedHosts: splitList(*hosts)})
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("dashboard server stopped", "err", err)
@@ -163,25 +175,11 @@ func checkHealth(addr string) error {
 	return nil
 }
 
-// openLogFile opens the log for appending, starting fresh once it passes
-// 5 MB. It returns nil if the file can't be opened.
-func openLogFile(path string) *os.File {
-	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
-	if info, err := os.Stat(path); err == nil && info.Size() > 5<<20 {
-		flags |= os.O_TRUNC
-	}
-	f, err := os.OpenFile(path, flags, 0o600)
-	if err != nil {
-		return nil
-	}
-	return f
-}
-
 // teeWriter writes to the console and the log file. Write errors are
 // ignored, because a GUI build on Windows has no valid stderr.
 type teeWriter struct {
 	console io.Writer
-	file    *os.File
+	file    *logFile
 }
 
 func (t teeWriter) Write(p []byte) (int, error) {
@@ -190,6 +188,17 @@ func (t teeWriter) Write(p []byte) (int, error) {
 		t.file.Write(p)
 	}
 	return len(p), nil
+}
+
+// splitList splits a comma-separated flag value, dropping blanks.
+func splitList(v string) []string {
+	var out []string
+	for item := range strings.SplitSeq(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 func envOr(key, fallback string) string {

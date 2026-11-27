@@ -18,5 +18,12 @@ services:
       # Settings and the Twitch login token. Keep this folder private, and
       # don't run a second miner against the same folder.
       - ${TWITCHMINER_DATA_DIR:-./data}:/data
+    environment:
+      # Empty means no password, or the one set in the dashboard.
+      TWITCHMINER_PASSWORD: ${TWITCHMINER_PASSWORD:-}
+      # Extra host names for the dashboard, such as a reverse proxy's.
+      TWITCHMINER_HOSTS: ${TWITCHMINER_HOSTS:-}
+      # Time zone for mining hours, for example Europe/Berlin. Empty is UTC.
+      TZ: ${TZ:-}
     restart: unless-stopped
     stop_grace_period: 15s

@@ -69,28 +69,58 @@ type Settings struct {
 	// AlertEvents chooses which events send an alert, keyed by the Alert*
 	// constants.
 	AlertEvents map[string]bool `json:"alert_events"`
+	// MiningHoursEnabled limits watching to the daily window from
+	// MiningHoursStart to MiningHoursEnd (HH:MM, local time).
+	MiningHoursEnabled bool   `json:"mining_hours_enabled"`
+	MiningHoursStart   string `json:"mining_hours_start"`
+	MiningHoursEnd     string `json:"mining_hours_end"`
+	// DashboardPasswordHash, when set, makes the dashboard ask for a
+	// password. Patches set it through dashboard_password, never directly.
+	DashboardPasswordHash string `json:"dashboard_password_hash"`
+	// DashboardPasswordFixed means the password comes from the command line
+	// or environment, which the dashboard can't change. It's never saved.
+	DashboardPasswordFixed bool `json:"-"`
 }
 
 // PublicSettings is what the dashboard sees: secrets are blanked and
 // replaced by flags saying whether they're set.
 type PublicSettings struct {
 	Settings
-	TelegramTokenSet   bool `json:"telegram_token_set"`
-	TelegramConfigured bool `json:"telegram_configured"`
-	DiscordConfigured  bool `json:"discord_configured"`
+	TelegramTokenSet       bool `json:"telegram_token_set"`
+	TelegramConfigured     bool `json:"telegram_configured"`
+	DiscordConfigured      bool `json:"discord_configured"`
+	DashboardPasswordSet   bool `json:"dashboard_password_set"`
+	DashboardPasswordFixed bool `json:"dashboard_password_fixed"`
 }
 
-// Public returns the settings with secrets removed.
+// Public returns the settings with secrets removed. A proxy password is
+// masked; sending the masked URL back keeps the saved one.
 func (s Settings) Public() PublicSettings {
 	p := PublicSettings{
-		Settings:           s.Clone(),
-		TelegramTokenSet:   s.TelegramBotToken != "",
-		TelegramConfigured: s.TelegramBotToken != "" && s.TelegramChatID != "",
-		DiscordConfigured:  s.DiscordWebhookURL != "",
+		Settings:               s.Clone(),
+		TelegramTokenSet:       s.TelegramBotToken != "",
+		TelegramConfigured:     s.TelegramBotToken != "" && s.TelegramChatID != "",
+		DiscordConfigured:      s.DiscordWebhookURL != "",
+		DashboardPasswordSet:   s.DashboardPasswordHash != "",
+		DashboardPasswordFixed: s.DashboardPasswordFixed,
 	}
 	p.TelegramBotToken = ""
 	p.DiscordWebhookURL = ""
+	p.DashboardPasswordHash = ""
+	p.Proxy = redactProxy(s.Proxy)
 	return p
+}
+
+// redactProxy masks the password in a proxy URL.
+func redactProxy(proxy string) string {
+	u, err := url.Parse(proxy)
+	if err != nil || u.User == nil {
+		return proxy
+	}
+	if _, ok := u.User.Password(); !ok {
+		return proxy
+	}
+	return u.Redacted()
 }
 
 var (
@@ -119,6 +149,8 @@ func Defaults() Settings {
 		RefreshIntervalMinutes: 30,
 		CampaignCheckMinutes:   5,
 		HideExpiredAfterHours:  24,
+		MiningHoursStart:       "08:00",
+		MiningHoursEnd:         "23:00",
 	}
 }
 
@@ -185,6 +217,17 @@ func (s *Settings) Normalize() error {
 	if s.DiscordWebhookURL != "" && !discordWebhookPattern.MatchString(s.DiscordWebhookURL) {
 		return errors.New("the Discord webhook should be a https://discord.com/api/webhooks/... URL")
 	}
+	s.MiningHoursStart = strings.TrimSpace(s.MiningHoursStart)
+	s.MiningHoursEnd = strings.TrimSpace(s.MiningHoursEnd)
+	if _, err := parseClock(s.MiningHoursStart); err != nil {
+		return fmt.Errorf("mining hours start: %w", err)
+	}
+	if _, err := parseClock(s.MiningHoursEnd); err != nil {
+		return fmt.Errorf("mining hours end: %w", err)
+	}
+	if s.DashboardPasswordHash != "" && !validPasswordHash(s.DashboardPasswordHash) {
+		return errors.New("the saved dashboard password is unreadable")
+	}
 	return nil
 }
 
@@ -192,12 +235,15 @@ func (s *Settings) Normalize() error {
 // dashboard can save other fields without knowing the secrets.
 var secretFields = []string{"telegram_bot_token", "discord_webhook_url"}
 
-// preparePatch drops blank secrets from a patch and expands the
-// clear_telegram and clear_discord actions.
-func preparePatch(patch []byte) ([]byte, error) {
+var errNotObject = errors.New("invalid settings: expected a JSON object")
+
+// preparePatch drops blank secrets from a patch, expands the clear_*
+// actions and turns a new dashboard_password into its hash. fixedPassword
+// refuses password changes. Its errors are meant for the user.
+func preparePatch(patch []byte, fixedPassword bool) ([]byte, error) {
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(patch, &fields); err != nil {
-		return nil, err
+	if err := json.Unmarshal(patch, &fields); err != nil || fields == nil {
+		return nil, errNotObject
 	}
 	for _, key := range secretFields {
 		if v, ok := fields[key]; ok && (string(v) == `""` || string(v) == "null") {
@@ -211,8 +257,35 @@ func preparePatch(patch []byte) ([]byte, error) {
 	if string(fields["clear_discord"]) == "true" {
 		fields["discord_webhook_url"] = json.RawMessage(`""`)
 	}
-	delete(fields, "clear_telegram")
-	delete(fields, "clear_discord")
+
+	// The hash is only ever computed here, never taken from a patch.
+	delete(fields, "dashboard_password_hash")
+	var password string
+	if raw, ok := fields["dashboard_password"]; ok {
+		if err := json.Unmarshal(raw, &password); err != nil {
+			return nil, errors.New("invalid settings: the dashboard password must be text")
+		}
+	}
+	clearPassword := string(fields["clear_dashboard_password"]) == "true"
+	if (password != "" || clearPassword) && fixedPassword {
+		return nil, errors.New("the dashboard password is set by TWITCHMINER_PASSWORD or -password, so change it there")
+	}
+	switch {
+	case clearPassword:
+		fields["dashboard_password_hash"] = json.RawMessage(`""`)
+	case password != "":
+		if err := checkNewPassword(password); err != nil {
+			return nil, err
+		}
+		hash, err := HashPassword(password)
+		if err != nil {
+			return nil, err
+		}
+		fields["dashboard_password_hash"], _ = json.Marshal(hash)
+	}
+	for _, action := range []string{"clear_telegram", "clear_discord", "clear_dashboard_password", "dashboard_password"} {
+		delete(fields, action)
+	}
 	return json.Marshal(fields)
 }
 
@@ -250,6 +323,8 @@ type Store struct {
 	mu   sync.Mutex
 	path string
 	s    Settings
+	// fixedHash is a password set by FixPassword; it's never saved.
+	fixedHash string
 }
 
 // LoadStore reads settings from path, falling back to defaults for missing
@@ -266,22 +341,73 @@ func LoadStore(path string) (*Store, error) {
 		return nil, err
 	}
 	// A hand-edited bad value shouldn't stop the miner from starting; drop
-	// the optional fields that can fail validation.
-	if err := s.Normalize(); err != nil {
-		s.Proxy = ""
-		if err := s.Normalize(); err != nil {
-			s.TelegramBotToken, s.TelegramChatID, s.DiscordWebhookURL = "", "", ""
-			s.Normalize()
+	// the optional fields that can fail validation, one group at a time.
+	// The dashboard password is never dropped: that would leave the
+	// dashboard open.
+	repairs := []func(){
+		func() { s.Proxy = "" },
+		func() { s.TelegramBotToken, s.TelegramChatID, s.DiscordWebhookURL = "", "", "" },
+		func() {
+			d := Defaults()
+			s.MiningHoursEnabled, s.MiningHoursStart, s.MiningHoursEnd = false, d.MiningHoursStart, d.MiningHoursEnd
+		},
+	}
+	err = s.Normalize()
+	for _, repair := range repairs {
+		if err == nil {
+			break
 		}
+		repair()
+		err = s.Normalize()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}
 	return &Store{path: path, s: s}, nil
+}
+
+// FixPassword makes the dashboard ask for pw regardless of the saved
+// password, which then can't be changed from the dashboard. It's for
+// passwords given on the command line or in the environment.
+func (st *Store) FixPassword(pw string) error {
+	if err := checkNewPassword(pw); err != nil {
+		return err
+	}
+	hash, err := fixedPasswordHash(pw)
+	if err != nil {
+		return err
+	}
+	st.mu.Lock()
+	st.fixedHash = hash
+	st.mu.Unlock()
+	return nil
+}
+
+// overlayLocked returns a copy of s with the fixed password applied.
+func (st *Store) overlayLocked(s Settings) Settings {
+	out := s.Clone()
+	if st.fixedHash != "" {
+		out.DashboardPasswordHash = st.fixedHash
+		out.DashboardPasswordFixed = true
+	}
+	return out
 }
 
 // Get returns a copy of the current settings.
 func (st *Store) Get() Settings {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	return st.s.Clone()
+	return st.overlayLocked(st.s)
+}
+
+// PasswordHash returns the dashboard password hash, "" when there's none.
+func (st *Store) PasswordHash() string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.fixedHash != "" {
+		return st.fixedHash
+	}
+	return st.s.DashboardPasswordHash
 }
 
 // Patch applies a partial JSON object on top of the current settings,
@@ -291,21 +417,26 @@ func (st *Store) Patch(patch []byte) (Settings, error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	next := st.s.Clone()
-	patch, err := preparePatch(patch)
+	patch, err := preparePatch(patch, st.fixedHash != "")
 	if err != nil {
-		return st.s.Clone(), errors.New("invalid settings: expected a JSON object")
+		return st.overlayLocked(st.s), err
 	}
 	if err := json.Unmarshal(patch, &next); err != nil {
-		return st.s.Clone(), errors.New("invalid settings: a value has the wrong type")
+		return st.overlayLocked(st.s), errors.New("invalid settings: a value has the wrong type")
+	}
+	// The dashboard shows the proxy with its password masked; getting that
+	// back means the proxy wasn't changed.
+	if next.Proxy != st.s.Proxy && next.Proxy == redactProxy(st.s.Proxy) {
+		next.Proxy = st.s.Proxy
 	}
 	if err := next.Normalize(); err != nil {
-		return st.s.Clone(), err
+		return st.overlayLocked(st.s), err
 	}
 	if err := writeJSONAtomic(st.path, next); err != nil {
-		return st.s.Clone(), err
+		return st.overlayLocked(st.s), err
 	}
 	st.s = next
-	return next.Clone(), nil
+	return st.overlayLocked(next), nil
 }
 
 // Save writes the current settings to disk.

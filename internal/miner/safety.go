@@ -58,10 +58,13 @@ func (m *Miner) recoverPanic(where string) {
 
 // goSafe runs fn on a new goroutine that survives a panic.
 func (m *Miner) goSafe(where string, fn func()) {
-	go func() {
-		defer m.recoverPanic(where)
-		fn()
-	}()
+	go m.runSafe(where, fn)
+}
+
+// runSafe runs fn, recovering from a panic in it.
+func (m *Miner) runSafe(where string, fn func()) {
+	defer m.recoverPanic(where)
+	fn()
 }
 
 // sessionTask runs a loop the session can't work without. A panic ends the

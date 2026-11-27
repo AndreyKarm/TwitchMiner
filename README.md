@@ -16,7 +16,8 @@ Each [release](../../releases) has builds for Windows, Linux and macOS, plus a
 system tray, with no console window, and opens the dashboard in your browser. The
 tray menu has **Open dashboard**, **Pause mining**, **Start with Windows** and
 **Quit**. Clicking the icon also opens the dashboard. The log goes to
-`data/twitchminer.log`.
+`data/twitchminer.log`; past 5 MB it moves to `twitchminer.log.1` and starts
+fresh, so it never grows without limit.
 
 **Start with Windows** adds TwitchMiner to your sign-in programs (the per-user `Run`
 registry key, so no admin rights are needed). At sign-in it starts in the tray with
@@ -40,6 +41,8 @@ saved in `./data`.
 | `-data` | `TWITCHMINER_DATA` | `data` | Folder for settings, login and the log |
 | `-open` | `TWITCHMINER_NO_BROWSER` (set to disable) | on | Open the dashboard in your browser on start |
 | `-tray` | `TWITCHMINER_NO_TRAY` (set to disable) | on (Windows) | Show the tray icon |
+| `-password` | `TWITCHMINER_PASSWORD` | none | Dashboard password; replaces one set in the dashboard. Prefer the variable: a flag shows in process lists. |
+| `-hosts` | `TWITCHMINER_HOSTS` | none | Extra host names the dashboard answers to, comma-separated (see [Dashboard access](#dashboard-access)) |
 | `-v` | | off | Debug logging |
 
 On Windows, run `build.bat` to build `dist\twitchminer.exe` with the app icon and
@@ -118,13 +121,24 @@ offered by its channels, so it won't be found again.
 - **Inventory** lists campaigns with their drops, progress and account-link status.
   A campaign that has ended drops off the list after a delay you set in Settings
   (24 hours by default; 0 hides it as soon as it ends).
+- **History** lists every drop TwitchMiner has claimed, newest first, with its game,
+  campaign and the channel that earned it. **Download CSV** exports them all for a
+  spreadsheet. The history is kept in `data/claimed-drops.jsonl`.
 - **Settings** chooses which reward types count, ignores drops by name, sets how
   often to reload the inventory and look for new campaigns, how long ended campaigns
-  stay in Inventory, sets campaign alerts, and sets a proxy.
+  stay in Inventory, sets campaign alerts, sets a proxy, and sets a dashboard
+  password.
   - A drop that needs more watching than the time left before it ends is marked
     **won't finish** in the queue and Inventory, and the console says so once.
     Turn on **Skip drops that can't finish in time** to skip such drops and mine
     something that can still finish instead.
+  - **Mining hours** limits watching to a daily window, such as 08:00 to 23:00.
+    An end before the start runs past midnight. Outside the window the status bar
+    says **Off hours** and when mining resumes; finished drops are still claimed.
+    Times are in the computer's time zone. In Docker that's UTC unless you set
+    `TZ`, for example `TZ=Europe/Berlin`.
+  - A proxy password is never shown in the dashboard. Saving the form without
+    retyping it keeps the saved one.
 
 TwitchMiner looks after itself while it runs:
 
@@ -140,6 +154,22 @@ TwitchMiner looks after itself while it runs:
   app. If mining itself hit the error, mining restarts after 30 seconds.
 - When Twitch changes something TwitchMiner relies on, the dashboard shows a "needs
   an update" banner with a link to the latest release, and you get an alert.
+
+### Dashboard access
+
+Anyone who can open the dashboard can control the miner, so by default it only
+listens on `127.0.0.1`. To protect it, set a password in **Settings → Dashboard
+password**, or start TwitchMiner with `TWITCHMINER_PASSWORD` (the dashboard then
+can't change it). Browsers then sign in first and stay signed in for 30 days, also
+across restarts. Setting a new password or removing it signs out every other
+browser. `/healthz` stays open for health checks.
+
+The dashboard only answers to IP addresses, `localhost`, names without a dot (like
+`nas`) and local names ending in `.local`, `.lan`, `.home.arpa` or `.internal`. This
+stops websites from pointing their own domain at your miner (DNS rebinding) and
+controlling it from your browser. If you reach it through another name, such as a
+reverse proxy at `miner.example.com`, allow that name with
+`TWITCHMINER_HOSTS=miner.example.com`; other names get an error page that says so.
 
 ### Alerts
 
@@ -193,6 +223,10 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/data
+    environment:
+      TWITCHMINER_PASSWORD: ${TWITCHMINER_PASSWORD:-}
+      TWITCHMINER_HOSTS: ${TWITCHMINER_HOSTS:-}
+      TZ: ${TZ:-}
     restart: unless-stopped
     stop_grace_period: 15s
 ```
@@ -223,8 +257,9 @@ The dashboard is at <http://localhost:8080>, and settings and the login are kept
 `./data`. Both compose files read `TWITCHMINER_PORT` for another host port, for
 example `TWITCHMINER_PORT=8091 docker compose up -d`, and `TWITCHMINER_DATA_DIR` for
 another data folder; `compose.image.yaml` also reads `TWITCHMINER_TAG` to pin a
-release. Run `docker compose logs -f` to follow the log and `docker compose down` to
-stop it.
+release. They also pass on `TWITCHMINER_PASSWORD`, `TWITCHMINER_HOSTS` and `TZ`
+when they're set, for example in a `.env` file next to the compose file. Run
+`docker compose logs -f` to follow the log and `docker compose down` to stop it.
 
 Don't run a second miner, such as `go run`, against the same data folder at the same
 time; both would mine on the same account.
@@ -233,18 +268,25 @@ On Linux, the container runs as the distroless `nonroot` user (UID 65532), so gi
 the data folder first: `mkdir -p data && sudo chown 65532:65532 data`.
 
 The container's health check uses `/healthz`. It returns the miner's state as JSON,
-for example `mining`, `idle`, `paused` or `waiting_for_login`. It answers 503 when
-the miner is logged in but the inventory has stopped loading: none in the first 10
-minutes, or no successful reload for three reload intervals.
+for example `mining`, `idle`, `paused`, `outside_mining_hours` or
+`waiting_for_login`. It answers 503 when the miner is logged in but the inventory
+has stopped loading: none in the first 10 minutes, or no successful reload for three
+reload intervals.
 
-The dashboard has no password yet. Only expose it on a network you trust.
+The container listens on all addresses, so set a dashboard password, for example
+with `TWITCHMINER_PASSWORD` under `environment:` in the compose file, before you
+expose it beyond your own machine. See [Dashboard access](#dashboard-access), also
+for reaching it through a host name.
 
 ## Development
 
 ```bash
-go test ./...
+go test -race ./...
 go vet ./...
 ```
+
+The [CI workflow](.github/workflows/ci.yml) runs these, plus a `gofmt` check, on
+every push and pull request, on Linux and Windows.
 
 The code is laid out as follows:
 
@@ -283,6 +325,5 @@ The [release workflow](.github/workflows/release.yml) then:
 
 ## Not ported yet
 
-These Python features aren't in the Go version yet: claimed-drop history and CSV
-export, desktop notifications (claims are alerted through Telegram or Discord),
-mining hours, a dashboard password, diagnostics dumps, and translations.
+These Python features aren't in the Go version yet: desktop notifications (claims
+are alerted through Telegram or Discord), diagnostics dumps, and translations.

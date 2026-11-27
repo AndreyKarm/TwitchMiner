@@ -69,6 +69,9 @@ checkout if there is one (ask where), or read it on GitHub.
   `wg.Go`/`time.AfterFunc` bodies. Session loops use `m.sessionTask`, which ends
   the session on a panic. `Recovered` exits the process if a panic leaked `m.mu`.
   PubSub handlers are wrapped with `m.safeHandler` and run one topic at a time.
+- The dashboard answers only to IP addresses, local names and `-hosts` names
+  (`hostAllowed` in `internal/web/auth.go`, against DNS rebinding). With a
+  dashboard password set, everything outside `openPath` needs a session cookie.
 - Dashboard state flows through `ui.Publish(section, value)` (directly, or via
   the `dirty` flags in `uiLoop`). Each section needs a matching entry in the
   `renderers` map in `static/app.js`.

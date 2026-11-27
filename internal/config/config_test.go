@@ -6,7 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
+
+func init() { passwordIterations = 1000 }
 
 func TestOpWithMergesNestedVariables(t *testing.T) {
 	op := OpGameDirectory.With(map[string]any{
@@ -121,6 +124,159 @@ func TestAlertEventsDefaultOnAndPatchIndividually(t *testing.T) {
 	}
 	if s.AlertOn(AlertDropClaimed) || !s.AlertOn(AlertCampaignStarted) || len(s.AlertEvents) != len(AlertEvents) {
 		t.Fatalf("patch should switch off one event only and drop unknown keys: %v", s.AlertEvents)
+	}
+}
+
+func TestDashboardPassword(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	st, err := LoadStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Patch([]byte(`{"dashboard_password":"short"}`)); err == nil {
+		t.Fatal("a short password must be refused")
+	}
+	if _, err := st.Patch([]byte(`{"dashboard_password_hash":"pbkdf2-sha256$1$AAAA$AAAA"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if st.PasswordHash() != "" {
+		t.Fatal("a patch must not set the hash directly")
+	}
+
+	s, err := st.Patch([]byte(`{"dashboard_password":"correct horse"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !CheckPassword(s.DashboardPasswordHash, "correct horse") || CheckPassword(s.DashboardPasswordHash, "wrong horse") {
+		t.Fatal("the saved hash should match only the new password")
+	}
+	pub := s.Public()
+	if pub.DashboardPasswordHash != "" || !pub.DashboardPasswordSet {
+		t.Fatalf("Public must hide the hash and say it's set: %+v", pub)
+	}
+	reloaded, err := LoadStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.PasswordHash() != s.DashboardPasswordHash {
+		t.Fatal("the password should be saved")
+	}
+
+	if s, err = st.Patch([]byte(`{"clear_dashboard_password":true}`)); err != nil || s.DashboardPasswordHash != "" {
+		t.Fatalf("clearing the password: %v", err)
+	}
+}
+
+func TestFixedPasswordCantBeChanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	st, err := LoadStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FixPassword("from the environment"); err != nil {
+		t.Fatal(err)
+	}
+	if !CheckPassword(st.PasswordHash(), "from the environment") || !st.Get().Public().DashboardPasswordFixed {
+		t.Fatal("the fixed password should apply")
+	}
+	if _, err := st.Patch([]byte(`{"dashboard_password":"something else"}`)); err == nil {
+		t.Fatal("a fixed password can't be changed from the dashboard")
+	}
+	if _, err := st.Patch([]byte(`{"games_to_watch":["Rust"]}`)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "pbkdf2") {
+		t.Fatal("a fixed password must never be written to the settings file")
+	}
+	// The same password hashes the same way, so sign-ins survive restarts.
+	other, _ := LoadStore(filepath.Join(t.TempDir(), "settings.json"))
+	other.FixPassword("from the environment")
+	if other.PasswordHash() != st.PasswordHash() {
+		t.Fatal("a fixed password's hash should be stable")
+	}
+}
+
+func TestProxyPasswordMasked(t *testing.T) {
+	st, err := LoadStore(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const proxy = "http://user:hunter22@proxy.example:3128"
+	if _, err := st.Patch([]byte(`{"proxy":"` + proxy + `"}`)); err != nil {
+		t.Fatal(err)
+	}
+	shown := st.Get().Public().Proxy
+	if strings.Contains(shown, "hunter22") || !strings.Contains(shown, "user") {
+		t.Fatalf("the dashboard should see the proxy without its password: %q", shown)
+	}
+	// Saving the form unchanged sends the masked URL back.
+	s, err := st.Patch([]byte(`{"proxy":"` + shown + `"}`))
+	if err != nil || s.Proxy != proxy {
+		t.Fatalf("the masked proxy should keep the saved one: %q, %v", s.Proxy, err)
+	}
+}
+
+func TestMiningHours(t *testing.T) {
+	at := func(h, m int) time.Time { return time.Date(2026, 11, 27, h, m, 0, 0, time.UTC) }
+	day := MiningHours{Enabled: true, Start: 8 * 60, End: 23 * 60}
+	night := MiningHours{Enabled: true, Start: 22 * 60, End: 6 * 60}
+	for _, c := range []struct {
+		h    MiningHours
+		t    time.Time
+		want bool
+	}{
+		{day, at(7, 59), false},
+		{day, at(8, 0), true},
+		{day, at(22, 59), true},
+		{day, at(23, 0), false},
+		{night, at(23, 30), true},
+		{night, at(5, 59), true},
+		{night, at(12, 0), false},
+		{MiningHours{Enabled: true, Start: 60, End: 60}, at(3, 0), true},
+		{MiningHours{Start: 8 * 60, End: 9 * 60}, at(3, 0), true},
+	} {
+		if got := c.h.Allows(c.t); got != c.want {
+			t.Errorf("%+v at %s: %v, want %v", c.h, c.t.Format("15:04"), got, c.want)
+		}
+	}
+	if got := day.NextChange(at(12, 0)); !got.Equal(at(23, 0)) {
+		t.Errorf("next change from noon = %v", got)
+	}
+	if got := day.NextChange(at(23, 30)); !got.Equal(at(8, 0).AddDate(0, 0, 1)) {
+		t.Errorf("next change late at night = %v", got)
+	}
+
+	st, err := LoadStore(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Patch([]byte(`{"mining_hours_start":"25:00"}`)); err == nil {
+		t.Fatal("an impossible time must be refused")
+	}
+	s, err := st.Patch([]byte(`{"mining_hours_enabled":true,"mining_hours_start":"22:00","mining_hours_end":"06:30"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := s.MiningHours(); !h.Enabled || h.Start != 22*60 || h.End != 6*60+30 {
+		t.Fatalf("mining hours = %+v", h)
+	}
+}
+
+func TestLoadStoreRepairsBadHours(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"mining_hours_enabled":true,"mining_hours_start":"noon"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := LoadStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Get().MiningHoursEnabled {
+		t.Fatal("unreadable mining hours should be switched off, not stop the miner")
 	}
 }
 

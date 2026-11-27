@@ -128,9 +128,10 @@ type Miner struct {
 	printMu     sync.Mutex
 	lastPrinted string
 
-	seen  *seenCampaigns
-	icons *gameIcons
-	chats chatFinder
+	seen    *seenCampaigns
+	icons   *gameIcons
+	chats   chatFinder
+	history *claimHistory
 
 	// crashed is set when a panic ended the session.
 	crashed atomic.Bool
@@ -144,6 +145,8 @@ type Miner struct {
 	netProxy           string
 	state              State
 	paused             bool
+	hours              config.MiningHours
+	offHours           bool // outside the mining hours
 	hadSession         bool // logged in at least once since starting
 	userLogout         bool // the current logout was requested by the user
 	loginAlertSent     bool
@@ -191,10 +194,12 @@ func New(settings *config.Store, h *twitch.HTTP, auth *twitch.Auth, ui UI, dataD
 		ui:           ui,
 		seen:         loadSeenCampaigns(filepath.Join(dataDir, "seen-campaigns.json")),
 		icons:        loadGameIcons(filepath.Join(dataDir, "game-icons.json")),
+		history:      loadClaimHistory(filepath.Join(dataDir, "claimed-drops.jsonl")),
 		stateCh:      make(chan struct{}, 1),
 		watchCh:      make(chan struct{}, 1),
 		watchRestart: make(chan struct{}, 1),
 		policy:       newPolicy(initial),
+		hours:        initial.MiningHours(),
 		campaigns:    map[string]*Campaign{},
 		drops:        map[string]*Drop{},
 		channels:     map[string]*Channel{},
@@ -217,9 +222,12 @@ func New(settings *config.Store, h *twitch.HTTP, auth *twitch.Auth, ui UI, dataD
 // Run mines until ctx ends, logging in again whenever the token is lost.
 func (m *Miner) Run(ctx context.Context) {
 	m.ui.Publish("paused", m.Paused())
+	m.ui.Publish("history", m.history.view())
+	m.applyMiningHours(time.Now())
 	m.publishGameIcons(false)
 	m.syncChatFinder(m.settings.Get())
 	go m.keepRunning(ctx, "dashboard updates", m.uiLoop)
+	go m.keepRunning(ctx, "mining hours", m.miningHoursLoop)
 	for ctx.Err() == nil {
 		err := m.auth.EnsureLogin(ctx, m.showLogin)
 		if err != nil {
@@ -382,6 +390,8 @@ func (m *Miner) SettingsChanged(s config.Settings) {
 	miningChanged := !old.sameMining(next)
 	refreshChanged := next.refreshMinutes != old.refreshMinutes || next.checkMinutes != old.checkMinutes
 	m.policy = next
+	hoursChanged := m.hours != s.MiningHours()
+	m.hours = s.MiningHours()
 	if miningChanged {
 		m.dirty |= dirtyInventory | dirtyWanted
 		m.requestGamesUpdateLocked()
@@ -414,6 +424,9 @@ func (m *Miner) SettingsChanged(s config.Settings) {
 	}
 	m.syncChatFinder(s)
 	m.ui.Publish("settings", s.Public())
+	if hoursChanged {
+		m.applyMiningHours(time.Now())
+	}
 }
 
 // SelectChannel switches to the channel the user clicked, if it's watchable.
@@ -446,21 +459,94 @@ func (m *Miner) SetPaused(paused bool) {
 		return
 	}
 	m.paused = paused
+	offHours := m.offHours
 	if paused {
-		m.stopWatchingLocked()
-		m.changeStateLocked(StateIdle)
-	} else if m.inventoryLoaded {
+		m.holdLocked()
+	} else {
+		m.resumeLocked()
+	}
+	m.mu.Unlock()
+	m.ui.Publish("paused", paused)
+	switch {
+	case paused:
+		m.print("Mining paused")
+	case offHours:
+		m.print("Mining resumed; it starts again once the mining hours begin")
+	default:
+		m.print("Mining resumed")
+	}
+}
+
+// idleLocked reports whether mining is on hold: paused, or outside the
+// mining hours. Drops Twitch reports as ready are still claimed.
+func (m *Miner) idleLocked() bool { return m.paused || m.offHours }
+
+// holdLocked stops watching after mining was put on hold.
+func (m *Miner) holdLocked() {
+	m.stopWatchingLocked()
+	m.changeStateLocked(StateIdle)
+}
+
+// resumeLocked picks up mining again once nothing holds it.
+func (m *Miner) resumeLocked() {
+	if m.idleLocked() {
+		return
+	}
+	if m.inventoryLoaded {
 		m.requestGamesUpdateLocked()
 	} else {
 		m.inventoryPending = true
 		signal(m.stateCh)
 	}
+}
+
+// MiningSchedule tells the dashboard whether the mining hours allow
+// mining now, and when that next changes.
+type MiningSchedule struct {
+	Enabled bool      `json:"enabled"`
+	Allowed bool      `json:"allowed"`
+	Next    time.Time `json:"next,omitzero"`
+}
+
+// applyMiningHours holds or resumes mining as the mining hours begin and
+// end.
+func (m *Miner) applyMiningHours(now time.Time) {
+	m.mu.Lock()
+	allowed := m.hours.Allows(now)
+	changed := m.offHours == allowed
+	m.offHours = !allowed
+	if changed {
+		if allowed {
+			m.resumeLocked()
+		} else {
+			m.holdLocked()
+		}
+	}
+	sched := MiningSchedule{Enabled: m.hours.Enabled, Allowed: allowed, Next: m.hours.NextChange(now)}
+	paused := m.paused
 	m.mu.Unlock()
-	m.ui.Publish("paused", paused)
-	if paused {
-		m.print("Mining paused")
+	m.ui.Publish("schedule", sched)
+	if !changed || paused {
+		return
+	}
+	if allowed {
+		m.print("Mining hours started; resuming mining")
 	} else {
-		m.print("Mining resumed")
+		m.print(fmt.Sprintf("Outside the mining hours; mining resumes at %s", sched.Next.Format("15:04")))
+	}
+}
+
+// miningHoursLoop checks the mining hours every half minute.
+func (m *Miner) miningHoursLoop(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			m.applyMiningHours(now)
+		}
 	}
 }
 
@@ -489,7 +575,7 @@ func (m *Miner) changeStateLocked(s State) {
 
 // activatePendingLocked lets queued refreshes take over before the next wait.
 func (m *Miner) activatePendingLocked() {
-	if m.paused {
+	if m.idleLocked() {
 		return // keep requests queued until mining resumes
 	}
 	if m.inventoryPending {
@@ -513,9 +599,12 @@ func (m *Miner) stateLoop(ctx context.Context) {
 		switch state {
 		case StateIdle:
 			m.mu.Lock()
-			if m.paused {
+			switch {
+			case m.paused:
 				m.setStatus("Paused")
-			} else {
+			case m.offHours:
+				m.setStatus("Outside mining hours")
+			default:
 				m.setStatus("Idle")
 			}
 			m.stopWatchingLocked()
@@ -976,7 +1065,7 @@ func (m *Miner) wantedIndexLocked(g *Game) int {
 // canWatchLocked reports whether ch is online, hasn't banned the viewer and
 // progresses a campaign of a wanted game.
 func (m *Miner) canWatchLocked(ch *Channel) bool {
-	if m.paused || len(m.wanted) == 0 || !ch.Online() || ch.Banned(time.Now()) {
+	if m.idleLocked() || len(m.wanted) == 0 || !ch.Online() || ch.Banned(time.Now()) {
 		return false
 	}
 	for _, c := range m.inventory {

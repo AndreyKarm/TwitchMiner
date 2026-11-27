@@ -37,6 +37,8 @@ func (m *Miner) healthLocked(now time.Time) Health {
 		h.State = "waiting_for_login"
 	case m.paused:
 		h.State = "paused"
+	case m.offHours:
+		h.State = "outside_mining_hours"
 	case !m.inventoryLoaded && now.Sub(m.sessionStarted) > firstLoadGrace:
 		h.OK, h.State = false, "stale"
 		h.Detail = fmt.Sprintf("the inventory hasn't loaded since logging in %s ago", now.Sub(m.sessionStarted).Round(time.Minute))

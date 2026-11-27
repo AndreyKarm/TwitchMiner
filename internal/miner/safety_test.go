@@ -24,14 +24,9 @@ func panicTestMiner(t *testing.T) (*Miner, *int) {
 
 func TestGoSafeRecoversPanic(t *testing.T) {
 	m, exits := panicTestMiner(t)
-	done := make(chan struct{})
-	m.goSafe("test", func() {
-		defer close(done)
-		panic("boom")
-	})
-	<-done
-	// Recovered runs after fn's own defers; give it a moment to finish.
-	time.Sleep(50 * time.Millisecond)
+	// goSafe is runSafe on a new goroutine. Running it here means the test
+	// knows when Recovered has returned, without sleeping for it.
+	m.runSafe("test", func() { panic("boom") })
 	if *exits != 0 {
 		t.Fatal("a panic that left nothing locked must not exit")
 	}

@@ -23,6 +23,7 @@
 				<button class="tab" role="tab" data-tab="main" aria-selected="true">Dashboard</button>
 				<button class="tab" role="tab" data-tab="games" aria-selected="false">Games</button>
 				<button class="tab" role="tab" data-tab="inventory" aria-selected="false">Inventory</button>
+				<button class="tab" role="tab" data-tab="history" aria-selected="false">History</button>
 				<button class="tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
 			</nav>
 			<div class="topbar-right">
@@ -158,6 +159,17 @@
 			<div class="campaign-grid" id="inventory"></div>
 		</section>
 
+		<section id="tab-history" class="tab-panel" role="tabpanel" hidden>
+			<article class="panel history-panel">
+				<div class="panel-head">
+					<h2>Claimed drops</h2>
+					<a class="btn btn-ghost small-btn" id="history-csv" href="/api/history.csv" download>Download CSV</a>
+				</div>
+				<p class="hint" id="history-hint">Every drop TwitchMiner claims is kept here, newest first.</p>
+				<ul class="history-list" id="history"></ul>
+			</article>
+		</section>
+
 		<section id="tab-settings" class="tab-panel" role="tabpanel" hidden>
 			<div class="settings-layout">
 				<div class="settings-col">
@@ -189,6 +201,28 @@
 									<small>A drop that needs more watching than the time left before it ends is skipped. When off, it's still mined and marked "won't finish".</small>
 								</span>
 							</label>
+						</div>
+						<div class="setting-group">
+							<h3 class="subhead">Mining hours</h3>
+							<label class="toggle toggle-first">
+								<input type="checkbox" id="hours-enabled">
+								<span class="toggle-track"></span>
+								<span class="toggle-label">
+									Only mine during these hours
+									<small id="hours-hint">Outside them nothing is watched, but finished drops are still claimed. An end before the start runs past midnight.</small>
+								</span>
+							</label>
+							<div class="field-grid hours-grid">
+								<label class="field">
+									<span>From</span>
+									<input type="time" id="hours-start" required>
+								</label>
+								<label class="field">
+									<span>Until</span>
+									<input type="time" id="hours-end" required>
+								</label>
+							</div>
+							<div class="row-end"><button type="button" id="hours-save">Save</button></div>
 						</div>
 					</article>
 
@@ -293,6 +327,20 @@
 								<button type="button" class="btn-ghost" id="discord-test">Send test</button>
 								<button type="button" class="btn-ghost" id="discord-clear">Remove</button>
 							</div>
+						</div>
+					</article>
+
+					<article class="panel">
+						<h2>Dashboard password <span class="tag" id="password-state"></span></h2>
+						<p class="hint" id="password-hint">Anyone who can open this dashboard can control the miner. Set a password to make them sign in first.</p>
+						<label class="field" id="password-field">
+							<span id="password-label">New password</span>
+							<input type="password" id="dashboard-password" autocomplete="new-password" spellcheck="false" minlength="8" placeholder="At least 8 characters">
+						</label>
+						<div class="button-row alert-actions">
+							<button type="button" id="password-save">Set password</button>
+							<button type="button" class="btn-ghost" id="password-clear">Remove</button>
+							<button type="button" class="btn-ghost" id="signout">Sign out</button>
 						</div>
 					</article>
 

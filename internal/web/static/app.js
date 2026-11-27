@@ -106,8 +106,15 @@ async function api(path, body) {
 		body: JSON.stringify(body ?? {}),
 	});
 	const data = await res.json().catch(() => ({}));
+	if (res.status === 401) signIn();
 	if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { data });
 	return data;
+}
+
+// signIn goes to the sign-in page, for when the dashboard's password is set
+// or changed while this page is open.
+function signIn() {
+	location.replace('/login');
 }
 
 const storage = {
@@ -142,13 +149,15 @@ const state = {
 	games: [],
 	pubsub: null,
 	version: '',
+	history: { recent: [], total: 0 },
+	schedule: null,
 };
 
 const invFilter = Object.assign({ status: 'all', link: 'all', search: '' }, storage.get('inventory-filter', {}));
 
 // ---------- tabs ----------
 
-const TABS = ['main', 'games', 'inventory', 'settings'];
+const TABS = ['main', 'games', 'inventory', 'history', 'settings'];
 let activeTab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'main';
 
 function showTab(name, focus = false) {
@@ -185,7 +194,9 @@ function renderVisibility() {
 
 // ---------- status bar ----------
 
-const MODE_LABELS = { starting: 'Starting', login: 'Login needed', paused: 'Paused', mining: 'Mining', idle: 'Idle' };
+const MODE_LABELS = { starting: 'Starting', login: 'Login needed', paused: 'Paused', offhours: 'Off hours', mining: 'Mining', idle: 'Idle' };
+
+const offHours = () => state.schedule?.enabled && !state.schedule.allowed;
 
 // renderStatus shows what the miner is doing as a coloured badge, plus the
 // status text when it adds something to the badge.
@@ -194,11 +205,13 @@ function renderStatus() {
 	if (state.login?.state === 'code') mode = 'login';
 	else if (!loggedIn()) mode = 'starting';
 	else if (state.paused) mode = 'paused';
+	else if (offHours()) mode = 'offhours';
 	else if (state.progress?.channel) mode = 'mining';
 	const label = MODE_LABELS[mode];
 	$('#statusbar').dataset.mode = mode;
 	$('#mode-label').textContent = label;
-	const text = state.status || '';
+	let text = state.status || '';
+	if (mode === 'offhours' && state.schedule.next) text = `Outside mining hours · resumes at ${fmtAt(new Date(state.schedule.next).getTime())}`;
 	$('#status').textContent = text.replace(/\.+$/, '').toLowerCase() === label.toLowerCase() ? '' : text;
 }
 
@@ -283,6 +296,10 @@ function renderProgress() {
 	if (!p) {
 		if (state.paused) {
 			root.replaceChildren(emptyState('Mining is paused', 'Resume mining to pick a channel again. Finished drops are still claimed.'));
+		} else if (offHours()) {
+			const next = state.schedule.next ? ` at ${fmtAt(new Date(state.schedule.next).getTime())}` : '';
+			root.replaceChildren(emptyState('Outside mining hours', `Mining starts again${next}. Finished drops are still claimed. Change the hours in Settings.`,
+				{ label: 'Mining hours', run: () => showTab('settings') }));
 		} else if (noGamesListed()) {
 			root.replaceChildren(emptyState('Nothing to mine yet', 'Add the games you want drops for, and TwitchMiner finds a channel to watch.', openGames));
 		} else {
@@ -614,6 +631,46 @@ $('#inv-search').addEventListener('input', (e) => {
 	renderInventory();
 });
 
+// ---------- history ----------
+
+// fmtDay names a past moment: the time today, "Yesterday" and the time, or
+// the date and time.
+function fmtDay(ms) {
+	const d = new Date(ms);
+	const now = new Date();
+	const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+	if (d.toDateString() === now.toDateString()) return `Today ${time}`;
+	const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+	if (d.toDateString() === yesterday.toDateString()) return `Yesterday ${time}`;
+	const opts = { month: 'short', day: 'numeric' };
+	if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+	return `${d.toLocaleDateString([], opts)} ${time}`;
+}
+
+function renderHistory() {
+	const recent = state.history?.recent || [];
+	const total = state.history?.total || 0;
+	const root = $('#history');
+	$('#history-csv').hidden = total === 0;
+	$('#history-hint').textContent = total > recent.length
+		? `Showing the latest ${recent.length} of ${fmtNumber(total)} claimed drops. The CSV has them all.`
+		: 'Every drop TwitchMiner claims is kept here, newest first.';
+	if (!recent.length) {
+		root.replaceChildren(h('li', null, emptyState('No drops claimed yet', 'Drops appear here as TwitchMiner claims them.')));
+		return;
+	}
+	root.replaceChildren(...recent.map((r) => {
+		const bg = art(r.icon, 40, 40);
+		return h('li', { class: 'history-row' },
+			h('span', { class: 'drop-img', style: bg ? { backgroundImage: bg } : null, 'aria-hidden': 'true' }),
+			h('div', { class: 'history-body' },
+				h('span', { class: 'history-reward', title: r.drop }, r.rewards || r.drop),
+				h('span', { class: 'history-meta' }, [r.game, r.campaign, r.channel ? `on ${r.channel}` : null].filter(Boolean).join(' · '))),
+			h('time', { class: 'history-time', datetime: r.time, title: new Date(r.time).toLocaleString() }, fmtDay(new Date(r.time).getTime())),
+		);
+	}));
+}
+
 // ---------- settings ----------
 
 const BENEFITS = [
@@ -677,6 +734,10 @@ function renderSettings(force = false) {
 	setField('#quality', s.connection_quality);
 	setField('#proxy', s.proxy);
 	setField('#telegram-chat', s.telegram_chat_id);
+	setField('#hours-start', s.mining_hours_start);
+	setField('#hours-end', s.mining_hours_end);
+	$('#hours-enabled').checked = s.mining_hours_enabled;
+	renderPassword();
 
 	$('#alert-events').replaceChildren(
 		...ALERT_EVENTS.map(([key, label, detail]) =>
@@ -713,9 +774,65 @@ function renderSettings(force = false) {
 	$('#discord-clear').disabled = !s.discord_configured;
 }
 
-for (const sel of ['#blacklist', '#refresh', '#campaign-check', '#quality', '#proxy', '#telegram-chat']) {
+for (const sel of ['#blacklist', '#refresh', '#campaign-check', '#quality', '#proxy', '#telegram-chat', '#hours-start', '#hours-end']) {
 	$(sel).addEventListener('input', (e) => { e.target.dataset.dirty = '1'; });
 }
+
+// ---------- mining hours ----------
+
+const validClock = (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+
+function saveHours(enabled) {
+	const start = $('#hours-start').value;
+	const end = $('#hours-end').value;
+	if (!validClock(start) || !validClock(end)) {
+		$('#hours-enabled').checked = state.settings?.mining_hours_enabled;
+		return toast('Enter both times, like 08:00 and 23:00.', true);
+	}
+	saveSettings({ mining_hours_enabled: enabled, mining_hours_start: start, mining_hours_end: end },
+		enabled ? `Mining only between ${start} and ${end}` : 'Mining hours off');
+}
+
+$('#hours-enabled').addEventListener('change', (e) => saveHours(e.target.checked));
+$('#hours-save').addEventListener('click', () => saveHours($('#hours-enabled').checked));
+
+// ---------- dashboard password ----------
+
+function renderPassword() {
+	const s = state.settings;
+	if (!s) return;
+	const set = s.dashboard_password_set;
+	const fixed = s.dashboard_password_fixed;
+	const tag = $('#password-state');
+	tag.textContent = set ? 'on' : 'off';
+	tag.className = set ? 'tag tag-green' : 'tag';
+	$('#password-hint').textContent = fixed
+		? 'The password is set when TwitchMiner starts (TWITCHMINER_PASSWORD or -password), so change it there.'
+		: set
+			? 'Browsers must sign in before they can see or control the miner. Setting a new password signs out every other browser.'
+			: 'Anyone who can open this dashboard can control the miner. Set a password to make them sign in first.';
+	$('#password-hint').classList.toggle('warn', !set);
+	$('#password-field').hidden = fixed;
+	$('#password-label').textContent = set ? 'New password' : 'Password';
+	$('#password-save').hidden = fixed;
+	$('#password-save').textContent = set ? 'Change password' : 'Set password';
+	$('#password-clear').hidden = fixed || !set;
+	$('#signout').hidden = !set;
+}
+
+$('#password-save').addEventListener('click', async () => {
+	const input = $('#dashboard-password');
+	if (input.value.length < 8) return toast('The password needs at least 8 characters.', true);
+	await saveSettings({ dashboard_password: input.value }, 'Dashboard password saved');
+	input.value = '';
+});
+
+$('#password-clear').addEventListener('click', () =>
+	confirmDialog('Remove the dashboard password?', 'Anyone who can reach the dashboard can then control the miner without signing in.', 'Remove', () =>
+		saveSettings({ clear_dashboard_password: true }, 'Dashboard password removed')));
+
+$('#signout').addEventListener('click', () =>
+	api('/api/signout').then(signIn).catch((err) => toast(err.message, true)));
 
 // ---------- campaign alerts ----------
 
@@ -1178,6 +1295,7 @@ function searchTwitch() {
 	searchTimer = setTimeout(async () => {
 		try {
 			const res = await fetch(`/api/games/search?q=${encodeURIComponent(q)}`, { headers: { 'X-Requested-With': 'TwitchMiner' } });
+			if (res.status === 401) signIn();
 			if (!res.ok) return;
 			const games = await res.json();
 			combo.search = { q, games: Array.isArray(games) ? games : [] };
@@ -1312,12 +1430,29 @@ const renderers = {
 	telegram_chats: renderTelegramChats,
 	pubsub: renderPubsub,
 	version: () => { $('#version').textContent = `TwitchMiner ${state.version}`; },
+	history: renderHistory,
+	schedule: () => { renderStatus(); renderProgress(); },
 };
+
+// checkSession sends the browser to the sign-in page when the stream broke
+// because the dashboard now wants a password.
+async function checkSession() {
+	try {
+		const res = await fetch('/api/session');
+		const s = await res.json();
+		if (s.password && !s.signed_in) signIn();
+	} catch {
+		/* miner unreachable; EventSource keeps retrying */
+	}
+}
 
 function connect() {
 	const es = new EventSource('/api/events');
 	es.onopen = () => setConnection(true);
-	es.onerror = () => setConnection(false);
+	es.onerror = () => {
+		setConnection(false);
+		checkSession();
+	};
 	for (const [name, render] of Object.entries(renderers)) {
 		es.addEventListener(name, (e) => {
 			state[name] = JSON.parse(e.data);
@@ -1340,4 +1475,5 @@ renderProgress();
 renderWanted();
 renderChannels();
 renderInventory();
+renderHistory();
 connect();

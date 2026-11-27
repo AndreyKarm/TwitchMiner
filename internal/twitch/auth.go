@@ -21,6 +21,9 @@ import (
 // ErrUnauthorized means Twitch rejected the saved token.
 var ErrUnauthorized = errors.New("twitch rejected the access token")
 
+// idURL is Twitch's OAuth endpoint; tests point it at a local server.
+var idURL = "https://id.twitch.tv/oauth2"
+
 // LoginState describes the login flow for the dashboard.
 type LoginState struct {
 	// State is one of: checking, code, logged_in, logged_out, error.
@@ -150,14 +153,16 @@ func (a *Auth) EnsureLogin(ctx context.Context, show func(LoginState)) error {
 			slog.Info("saved token is no longer valid")
 			a.clear()
 		}
-		if err := a.deviceLogin(ctx, show); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			show(LoginState{State: "error", Error: err.Error()})
-			if err := Sleep(ctx, 10*time.Second); err != nil {
-				return err
-			}
+		err := a.deviceLogin(ctx, show)
+		if err == nil {
+			return nil // deviceLogin validated the new token already
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		show(LoginState{State: "error", Error: err.Error()})
+		if err := Sleep(ctx, 10*time.Second); err != nil {
+			return err
 		}
 	}
 }
@@ -167,7 +172,7 @@ func (a *Auth) EnsureLogin(ctx context.Context, show func(LoginState)) error {
 func (a *Auth) validate(ctx context.Context) (bool, error) {
 	h := http.Header{}
 	h.Set("Authorization", "OAuth "+a.Token())
-	resp, err := a.http.Do(ctx, http.MethodGet, "https://id.twitch.tv/oauth2/validate", nil, h)
+	resp, err := a.http.Do(ctx, http.MethodGet, idURL+"/validate", nil, h)
 	if err != nil {
 		return false, err
 	}
@@ -216,7 +221,7 @@ func (a *Auth) idHeaders() http.Header {
 func (a *Auth) deviceLogin(ctx context.Context, show func(LoginState)) error {
 	for {
 		form := url.Values{"client_id": {a.client.ClientID}, "scopes": {""}}
-		resp, err := a.http.Do(ctx, http.MethodPost, "https://id.twitch.tv/oauth2/device", []byte(form.Encode()), a.idHeaders())
+		resp, err := a.http.Do(ctx, http.MethodPost, idURL+"/device", []byte(form.Encode()), a.idHeaders())
 		if err != nil {
 			return err
 		}
@@ -272,7 +277,7 @@ func (a *Auth) pollToken(ctx context.Context, code deviceCode, interval time.Dur
 		if err := Sleep(ctx, interval); err != nil {
 			return nil, err
 		}
-		resp, err := a.http.Do(ctx, http.MethodPost, "https://id.twitch.tv/oauth2/token", []byte(form.Encode()), a.idHeaders())
+		resp, err := a.http.Do(ctx, http.MethodPost, idURL+"/token", []byte(form.Encode()), a.idHeaders())
 		if err != nil {
 			return nil, err
 		}
@@ -311,7 +316,7 @@ func (a *Auth) refresh(ctx context.Context) (bool, error) {
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {rt},
 	}
-	resp, err := a.http.Do(ctx, http.MethodPost, "https://id.twitch.tv/oauth2/token", []byte(form.Encode()), a.idHeaders())
+	resp, err := a.http.Do(ctx, http.MethodPost, idURL+"/token", []byte(form.Encode()), a.idHeaders())
 	if err != nil {
 		return false, err
 	}
