@@ -74,6 +74,10 @@ type Settings struct {
 	TelegramBotToken  string `json:"telegram_bot_token"`
 	TelegramChatID    string `json:"telegram_chat_id"`
 	DiscordWebhookURL string `json:"discord_webhook_url"`
+	// WebhookURL receives alerts in WebhookFormat ("json" or "text"). It's
+	// a secret, since services often take their token in the URL.
+	WebhookURL    string `json:"webhook_url"`
+	WebhookFormat string `json:"webhook_format"`
 	// AlertEvents chooses which events send an alert, keyed by the Alert*
 	// constants.
 	AlertEvents map[string]bool `json:"alert_events"`
@@ -97,6 +101,7 @@ type PublicSettings struct {
 	TelegramTokenSet       bool `json:"telegram_token_set"`
 	TelegramConfigured     bool `json:"telegram_configured"`
 	DiscordConfigured      bool `json:"discord_configured"`
+	WebhookConfigured      bool `json:"webhook_configured"`
 	DashboardPasswordSet   bool `json:"dashboard_password_set"`
 	DashboardPasswordFixed bool `json:"dashboard_password_fixed"`
 }
@@ -109,11 +114,13 @@ func (s Settings) Public() PublicSettings {
 		TelegramTokenSet:       s.TelegramBotToken != "",
 		TelegramConfigured:     s.TelegramBotToken != "" && s.TelegramChatID != "",
 		DiscordConfigured:      s.DiscordWebhookURL != "",
+		WebhookConfigured:      s.WebhookURL != "",
 		DashboardPasswordSet:   s.DashboardPasswordHash != "",
 		DashboardPasswordFixed: s.DashboardPasswordFixed,
 	}
 	p.TelegramBotToken = ""
 	p.DiscordWebhookURL = ""
+	p.WebhookURL = ""
 	p.DashboardPasswordHash = ""
 	p.Proxy = redactProxy(s.Proxy)
 	return p
@@ -159,6 +166,7 @@ func Defaults() Settings {
 		PreferredChannels:      []string{},
 		PreferredCheckMinutes:  30,
 		BlockedChannels:        []string{},
+		WebhookFormat:          WebhookJSON,
 		HideExpiredAfterHours:  24,
 		MiningHoursStart:       "08:00",
 		MiningHoursEnd:         "23:00",
@@ -246,6 +254,16 @@ func (s *Settings) Normalize() error {
 	if s.DiscordWebhookURL != "" && !discordWebhookPattern.MatchString(s.DiscordWebhookURL) {
 		return errors.New("the Discord webhook should be a https://discord.com/api/webhooks/... URL")
 	}
+	s.WebhookURL = strings.TrimSpace(s.WebhookURL)
+	if s.WebhookURL != "" {
+		u, err := url.Parse(s.WebhookURL)
+		if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+			return errors.New("the webhook should be a full http:// or https:// URL")
+		}
+	}
+	if s.WebhookFormat != WebhookText {
+		s.WebhookFormat = WebhookJSON
+	}
 	s.MiningHoursStart = strings.TrimSpace(s.MiningHoursStart)
 	s.MiningHoursEnd = strings.TrimSpace(s.MiningHoursEnd)
 	if _, err := parseClock(s.MiningHoursStart); err != nil {
@@ -262,7 +280,13 @@ func (s *Settings) Normalize() error {
 
 // secretFields are kept as they are when a patch sends them blank, so the
 // dashboard can save other fields without knowing the secrets.
-var secretFields = []string{"telegram_bot_token", "discord_webhook_url"}
+var secretFields = []string{"telegram_bot_token", "discord_webhook_url", "webhook_url"}
+
+// Webhook body formats.
+const (
+	WebhookJSON = "json"
+	WebhookText = "text"
+)
 
 var errNotObject = errors.New("invalid settings: expected a JSON object")
 
@@ -285,6 +309,9 @@ func preparePatch(patch []byte, fixedPassword bool) ([]byte, error) {
 	}
 	if string(fields["clear_discord"]) == "true" {
 		fields["discord_webhook_url"] = json.RawMessage(`""`)
+	}
+	if string(fields["clear_webhook"]) == "true" {
+		fields["webhook_url"] = json.RawMessage(`""`)
 	}
 
 	// The hash is only ever computed here, never taken from a patch.
@@ -312,7 +339,7 @@ func preparePatch(patch []byte, fixedPassword bool) ([]byte, error) {
 		}
 		fields["dashboard_password_hash"], _ = json.Marshal(hash)
 	}
-	for _, action := range []string{"clear_telegram", "clear_discord", "clear_dashboard_password", "dashboard_password"} {
+	for _, action := range []string{"clear_telegram", "clear_discord", "clear_webhook", "clear_dashboard_password", "dashboard_password"} {
 		delete(fields, action)
 	}
 	return json.Marshal(fields)
@@ -401,7 +428,7 @@ func LoadStore(path string) (*Store, error) {
 	repairs := []func(){
 		func() { s.PreferredChannels, s.BlockedChannels = nil, nil },
 		func() { s.Proxy = "" },
-		func() { s.TelegramBotToken, s.TelegramChatID, s.DiscordWebhookURL = "", "", "" },
+		func() { s.TelegramBotToken, s.TelegramChatID, s.DiscordWebhookURL, s.WebhookURL = "", "", "", "" },
 		func() {
 			d := Defaults()
 			s.MiningHoursEnabled, s.MiningHoursStart, s.MiningHoursEnd = false, d.MiningHoursStart, d.MiningHoursEnd

@@ -103,6 +103,36 @@ func TestSecretsStayServerSide(t *testing.T) {
 	}
 }
 
+func TestGenericWebhookIsSecret(t *testing.T) {
+	st, err := LoadStore(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Get().WebhookFormat != WebhookJSON {
+		t.Fatalf("default format = %q", st.Get().WebhookFormat)
+	}
+	const hook = "http://homeassistant.local:8123/api/webhook/secret-id"
+	s, err := st.Patch([]byte(`{"webhook_url":"` + hook + `","webhook_format":"text"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pub := s.Public(); pub.WebhookURL != "" || !pub.WebhookConfigured || pub.WebhookFormat != WebhookText {
+		t.Fatalf("Public must hide the URL but say it's set: %+v", pub)
+	}
+	if s, _ = st.Patch([]byte(`{"webhook_url":"","webhook_format":"bogus"}`)); s.WebhookURL != hook || s.WebhookFormat != WebhookJSON {
+		t.Fatalf("a blank URL keeps the saved one and an unknown format means JSON: %q %q", s.WebhookURL, s.WebhookFormat)
+	}
+	if s, _ = st.Patch([]byte(`{"clear_webhook":true}`)); s.WebhookURL != "" {
+		t.Fatal("clear_webhook should remove the URL")
+	}
+	for _, bad := range []string{"ftp://secret-host/x", "secret-host/hook", "https://"} {
+		_, err := st.Patch([]byte(`{"webhook_url":"` + bad + `"}`))
+		if err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%q must be rejected without echoing it, got %v", bad, err)
+		}
+	}
+}
+
 func TestAlertEventsDefaultOnAndPatchIndividually(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	// An older settings file has no alert_events at all.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,6 +42,58 @@ func TestTelegramSendsMessageAndHidesToken(t *testing.T) {
 	err := n.Telegram(context.Background(), "bad", "42", msg)
 	if err == nil || strings.Contains(err.Error(), "bad") {
 		t.Fatalf("want a rejection that doesn't echo the token, got %v", err)
+	}
+}
+
+func TestWebhookFormats(t *testing.T) {
+	var header http.Header
+	var body []byte
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header, body = r.Header, nil
+		body, _ = io.ReadAll(r.Body)
+		if status == http.StatusFound {
+			http.Redirect(w, r, "https://elsewhere.example/", status)
+			return
+		}
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	n := New("")
+	msg := Message{Event: "drop_claimed", Title: "Drop received: Ключ", Lines: []string{"Rust", "1 of 3"}, URL: "https://www.twitch.tv/drops/inventory"}
+	endpoint := srv.URL + "/hook?token=secret"
+
+	if err := n.Webhook(context.Background(), endpoint, "json", msg); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("json body: %v (%s)", err, body)
+	}
+	if got["event"] != "drop_claimed" || got["title"] != msg.Title || len(got["lines"].([]any)) != 2 ||
+		got["text"] != "Drop received: Ключ\nRust\n1 of 3\nhttps://www.twitch.tv/drops/inventory" || got["time"] == "" {
+		t.Fatalf("json body = %v", got)
+	}
+
+	if err := n.Webhook(context.Background(), endpoint, "text", msg); err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "Rust\n1 of 3\nhttps://www.twitch.tv/drops/inventory" || header.Get("Click") != msg.URL {
+		t.Fatalf("text body %q, click %q", body, header.Get("Click"))
+	}
+	if title, err := new(mime.WordDecoder).DecodeHeader(header.Get("Title")); err != nil || title != msg.Title {
+		t.Fatalf("Title header %q decodes to %q, %v", header.Get("Title"), title, err)
+	}
+
+	for _, code := range []int{http.StatusFound, http.StatusForbidden, http.StatusNotFound, http.StatusInternalServerError} {
+		status = code
+		err := n.Webhook(context.Background(), endpoint, "json", msg)
+		if err == nil || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "127.0.0.1") {
+			t.Errorf("HTTP %d: want an error without the address, got %v", code, err)
+		}
+	}
+	if err := n.Webhook(context.Background(), "http://127.0.0.1:1/secret", "json", msg); err == nil || strings.Contains(err.Error(), "secret") {
+		t.Errorf("unreachable: want an error without the address, got %v", err)
 	}
 }
 

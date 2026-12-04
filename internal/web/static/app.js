@@ -755,11 +755,11 @@ function renderSettings(force = false) {
 				}),
 				h('span', { class: 'check-text' }, label, h('small', null, detail)))),
 	);
-	const connected = s.telegram_configured || s.discord_configured;
+	const connected = s.telegram_configured || s.discord_configured || s.webhook_configured;
 	const hint = $('#alerts-hint');
 	hint.textContent = connected
 		? 'Choose what to hear about. Alerts go to every connected channel.'
-		: 'Connect Telegram, Discord or both below to start receiving alerts.';
+		: 'Connect Telegram, Discord or a webhook below to start receiving alerts.';
 	hint.classList.toggle('warn', !connected);
 
 	// The server never sends secrets back; it only says whether they're set.
@@ -778,9 +778,14 @@ function renderSettings(force = false) {
 	$('#telegram-clear').disabled = !s.telegram_token_set && !s.telegram_chat_id;
 	$('#discord-test').disabled = !s.discord_configured;
 	$('#discord-clear').disabled = !s.discord_configured;
+	alertState('#webhook-state', s.webhook_configured);
+	$('#webhook-url').placeholder = s.webhook_configured ? 'Saved (hidden). Paste a new URL to replace it.' : 'https://...';
+	setField('#webhook-format', s.webhook_format || 'json');
+	$('#webhook-test').disabled = !s.webhook_configured;
+	$('#webhook-clear').disabled = !s.webhook_configured;
 }
 
-for (const sel of ['#blacklist', '#preferred', '#preferred-check', '#blocked','#refresh', '#campaign-check', '#quality', '#proxy', '#telegram-chat', '#hours-start', '#hours-end']) {
+for (const sel of ['#blacklist', '#preferred', '#preferred-check', '#blocked', '#refresh', '#campaign-check', '#quality', '#proxy', '#telegram-chat', '#hours-start', '#hours-end']) {
 	$(sel).addEventListener('input', (e) => { e.target.dataset.dirty = '1'; });
 }
 
@@ -856,6 +861,13 @@ $('#discord-save').addEventListener('click', async () => {
 
 $('#telegram-clear').addEventListener('click', () => saveSettings({ clear_telegram: true }, 'Telegram alerts removed'));
 
+$('#webhook-save').addEventListener('click', async () => {
+	const hook = $('#webhook-url');
+	await saveSettings({ webhook_url: hook.value.trim(), webhook_format: $('#webhook-format').value }, 'Webhook saved');
+	hook.value = '';
+});
+$('#webhook-clear').addEventListener('click', () => saveSettings({ clear_webhook: true }, 'Webhook alerts removed'));
+
 // renderTelegramChats helps find the chat ID: with a token saved and no
 // chat yet, the miner answers messages to the bot with their chat ID and
 // lists the chats here to pick from.
@@ -884,13 +896,14 @@ function renderTelegramChats() {
 }
 $('#discord-clear').addEventListener('click', () => saveSettings({ clear_discord: true }, 'Discord alerts removed'));
 
-for (const target of ['telegram', 'discord']) {
+const ALERT_TARGETS = { telegram: 'Telegram', discord: 'Discord', webhook: 'the webhook' };
+for (const [target, name] of Object.entries(ALERT_TARGETS)) {
 	$(`#${target}-test`).addEventListener('click', async (e) => {
 		const btn = e.currentTarget;
 		btn.disabled = true;
 		try {
 			await api('/api/alerts/test', { target });
-			toast(`Test alert sent to ${target === 'telegram' ? 'Telegram' : 'Discord'}`);
+			toast(`Test alert sent to ${name}`);
 		} catch (err) {
 			toast(err.message, true);
 		} finally {

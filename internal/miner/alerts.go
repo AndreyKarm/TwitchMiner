@@ -160,6 +160,7 @@ func (m *Miner) sendAlerts(event string, msgs ...notify.Message) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	for _, msg := range msgs {
+		msg.Event = event
 		for _, err := range m.send(ctx, s, msg) {
 			m.print("Alert failed: " + err.Error())
 		}
@@ -256,13 +257,20 @@ func (m *Miner) send(ctx context.Context, s config.Settings, msg notify.Message)
 			errs = append(errs, err)
 		}
 	}
+	if s.WebhookURL != "" {
+		if err := n.Webhook(ctx, s.WebhookURL, s.WebhookFormat, msg); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return errs
 }
 
-// TestAlert sends a sample alert to one channel ("telegram" or "discord").
+// TestAlert sends a sample alert to one channel ("telegram", "discord" or
+// "webhook").
 func (m *Miner) TestAlert(ctx context.Context, target string) error {
 	s := m.settings.Get()
 	msg := notify.Message{
+		Event: "test",
 		Title: "TwitchMiner test alert",
 		Lines: []string{"Alerts work. You'll get a message like this when a drops campaign starts."},
 	}
@@ -278,6 +286,11 @@ func (m *Miner) TestAlert(ctx context.Context, target string) error {
 			return errors.New("save a Discord webhook first")
 		}
 		return n.Discord(ctx, s.DiscordWebhookURL, msg)
+	case "webhook":
+		if s.WebhookURL == "" {
+			return errors.New("save a webhook address first")
+		}
+		return n.Webhook(ctx, s.WebhookURL, s.WebhookFormat, msg)
 	}
 	return errors.New("unknown alert channel")
 }

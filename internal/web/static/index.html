@@ -311,7 +311,7 @@
 				<div class="settings-col">
 					<article class="panel">
 						<h2>Alerts</h2>
-						<p class="hint" id="alerts-hint">Choose what to hear about, then connect Telegram, Discord or both.</p>
+						<p class="hint" id="alerts-hint">Choose what to hear about, then connect Telegram, Discord, a webhook or several.</p>
 						<h3 class="subhead">Send me alerts for</h3>
 						<div class="check-grid check-grid-wide" id="alert-events"></div>
 
@@ -347,6 +347,29 @@
 								<button type="button" id="discord-save">Save</button>
 								<button type="button" class="btn-ghost" id="discord-test">Send test</button>
 								<button type="button" class="btn-ghost" id="discord-clear">Remove</button>
+							</div>
+						</div>
+
+						<div class="subcard">
+							<h3 class="subhead">Webhook <span class="tag" id="webhook-state"></span></h3>
+							<p class="hint">Any address that accepts a POST, such as Home Assistant, n8n, ntfy or Gotify. JSON sends the event and message as an object; plain text sends the message with its title in a Title header, which ntfy shows.</p>
+							<div class="field-grid">
+								<label class="field">
+									<span>Webhook URL</span>
+									<input type="password" id="webhook-url" autocomplete="off" spellcheck="false">
+								</label>
+								<label class="field">
+									<span>Format</span>
+									<select id="webhook-format">
+										<option value="json">JSON</option>
+										<option value="text">Plain text</option>
+									</select>
+								</label>
+							</div>
+							<div class="button-row alert-actions">
+								<button type="button" id="webhook-save">Save</button>
+								<button type="button" class="btn-ghost" id="webhook-test">Send test</button>
+								<button type="button" class="btn-ghost" id="webhook-clear">Remove</button>
 							</div>
 						</div>
 					</article>

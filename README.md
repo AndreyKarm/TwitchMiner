@@ -185,8 +185,8 @@ reverse proxy at `miner.example.com`, allow that name with
 
 ### Alerts
 
-TwitchMiner can send Telegram or Discord messages. In **Settings → Alerts**, tick the
-events you want:
+TwitchMiner can send Telegram or Discord messages, or post to a webhook. In
+**Settings → Alerts**, tick the events you want:
 
 - **Campaign started:** a new drops campaign for a game you'd mine.
 - **Drop received:** each reward the miner claims.
@@ -207,8 +207,17 @@ All five are on by default. Then connect a channel and use **Send test**:
   happens).
 - **Discord:** create a webhook in Server Settings → Integrations → Webhooks and paste
   its URL.
+- **Webhook:** any `http://` or `https://` address that accepts a POST, such as Home
+  Assistant, n8n, Node-RED, ntfy or Gotify. Put a token in the address if the
+  service needs one, for example Gotify's `?token=`. Pick a format:
+  - **JSON** posts an object with the event (`campaign_started`, `drop_claimed`,
+    `campaign_completed`, `login_required`, `update_needed`, or `test`), `title`,
+    `text`, `lines`, `url`, `image`, `time` and `version`.
+  - **Plain text** posts the message as text, with its title in a `Title` header
+    and its link in a `Click` header. ntfy shows this as a normal notification:
+    use your topic's address, like `https://ntfy.sh/my-topic`.
 
-The token and webhook URL stay on the server; the dashboard only shows whether each is
+The token and webhook URLs stay on the server; the dashboard only shows whether each is
 set. On the first run, campaigns that are already running are recorded without
 alerting, so you only hear about new ones. Campaign alerts only cover campaigns
 Twitch shows this login (see [Log in](#log-in)). Logging out yourself doesn't send a

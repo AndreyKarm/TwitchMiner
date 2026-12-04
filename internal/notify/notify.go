@@ -1,4 +1,4 @@
-// Package notify sends alerts to Telegram and Discord.
+// Package notify sends alerts to Telegram, Discord and webhooks.
 package notify
 
 import (
@@ -8,19 +8,43 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/AndreyKarm/TwitchMiner/internal/config"
 )
 
 // Message is a channel-neutral alert.
 type Message struct {
+	// Event is the alert event (config.Alert*), or "test".
+	Event string
 	Title string
 	URL   string
 	Lines []string
 	Image string
+}
+
+// body is the message without its title: its lines, then its link.
+func (m Message) body() string {
+	parts := slices.Clone(m.Lines)
+	if m.URL != "" {
+		parts = append(parts, m.URL)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// text is the whole message as plain text.
+func (m Message) text() string {
+	if b := m.body(); b != "" {
+		return m.Title + "\n" + b
+	}
+	return m.Title
 }
 
 // Notifier posts messages. Errors never contain the bot token or webhook
@@ -49,16 +73,9 @@ func New(proxy string) *Notifier {
 
 // Telegram sends m to a chat through a bot.
 func (n *Notifier) Telegram(ctx context.Context, token, chatID string, m Message) error {
-	text := m.Title
-	if len(m.Lines) > 0 {
-		text += "\n" + strings.Join(m.Lines, "\n")
-	}
-	if m.URL != "" {
-		text += "\n" + m.URL
-	}
 	body, _ := json.Marshal(map[string]any{
 		"chat_id":                  chatID,
-		"text":                     text,
+		"text":                     m.text(),
 		"disable_web_page_preview": true,
 	})
 	status, err := n.post(ctx, n.telegramBase+"/bot"+token+"/sendMessage", body)
@@ -105,6 +122,59 @@ func (n *Notifier) Discord(ctx context.Context, webhook string, m Message) error
 		return errors.New("discord: the webhook no longer exists")
 	}
 	return fmt.Errorf("discord: HTTP %d", status)
+}
+
+// Webhook posts m to a URL of the user's choosing. In the json format the
+// body is a JSON object with the event and the message's parts; in the text
+// format it's the message as plain text, with the title in a Title header
+// and the link in a Click header, which ntfy shows as a notification.
+func (n *Notifier) Webhook(ctx context.Context, endpoint, format string, m Message) error {
+	header := http.Header{}
+	var body []byte
+	if format == config.WebhookText {
+		header.Set("Content-Type", "text/plain; charset=utf-8")
+		// Header values must be ASCII; RFC 2047 keeps other titles intact.
+		header.Set("Title", mime.BEncoding.Encode("UTF-8", m.Title))
+		if m.URL != "" {
+			header.Set("Click", m.URL)
+		}
+		text := m.body()
+		if text == "" {
+			text = m.Title
+		}
+		body = []byte(text)
+	} else {
+		header.Set("Content-Type", "application/json")
+		lines := m.Lines
+		if lines == nil {
+			lines = []string{}
+		}
+		body, _ = json.Marshal(map[string]any{
+			"event":   m.Event,
+			"title":   m.Title,
+			"text":    m.text(),
+			"lines":   lines,
+			"url":     m.URL,
+			"image":   m.Image,
+			"time":    time.Now().UTC().Format(time.RFC3339),
+			"version": config.Version,
+		})
+	}
+	status, _, err := n.send(ctx, endpoint, body, header)
+	if err != nil {
+		return errors.New("webhook: could not reach the webhook address")
+	}
+	switch {
+	case status >= 200 && status < 300:
+		return nil
+	case status >= 300 && status < 400:
+		return fmt.Errorf("webhook: the address redirects elsewhere (HTTP %d); use the final address", status)
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return fmt.Errorf("webhook: the server refused the request (HTTP %d); check the token in the address", status)
+	case status == http.StatusNotFound:
+		return errors.New("webhook: nothing answers at that address (HTTP 404)")
+	}
+	return fmt.Errorf("webhook: HTTP %d", status)
 }
 
 // TelegramChat is a chat that sent the bot a message.
@@ -201,11 +271,17 @@ func (n *Notifier) post(ctx context.Context, endpoint string, body []byte) (int,
 
 // postRead posts JSON and returns the status and up to 1 MB of the reply.
 func (n *Notifier) postRead(ctx context.Context, endpoint string, body []byte) (int, []byte, error) {
+	return n.send(ctx, endpoint, body, http.Header{"Content-Type": {"application/json"}})
+}
+
+// send posts body with header and returns the status and up to 1 MB of the
+// reply.
+func (n *Notifier) send(ctx context.Context, endpoint string, body []byte, header http.Header) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	maps.Copy(req.Header, header)
 	resp, err := n.client.Do(req)
 	if err != nil {
 		return 0, nil, err
