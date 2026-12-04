@@ -206,7 +206,7 @@ func TestClaimAlerts(t *testing.T) {
 		t.Fatalf("the last claim should complete the campaign: %+v, %+v", claimed, completed)
 	}
 
-	login := loginAlert("ABCD1234", "https://www.twitch.tv/activate")
+	login := loginAlert("en", "ABCD1234", "https://www.twitch.tv/activate")
 	if !strings.Contains(strings.Join(login.Lines, " "), "ABCD1234") {
 		t.Fatalf("login alert should carry the code: %+v", login)
 	}

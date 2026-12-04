@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/AndreyKarm/TwitchMiner/internal/config"
+	"github.com/AndreyKarm/TwitchMiner/internal/i18n"
 )
 
 // recordUI keeps the last value published to each section.
@@ -99,6 +100,26 @@ func TestSettingsChangeAppliesMiningHours(t *testing.T) {
 	m.SettingsChanged(next)
 	if m.offHours {
 		t.Fatal("turning the hours off should resume mining")
+	}
+}
+
+func TestLanguageChangeRetranslatesStatus(t *testing.T) {
+	s := config.Defaults()
+	m := testMiner(s)
+	ui := &recordUI{}
+	m.ui = ui
+	m.lang.Store(s.Language)
+	m.netQuality, m.netProxy = s.ConnectionQuality, s.Proxy
+
+	m.setStatus("server.status.watching", "channel", "dima_wallhacks")
+	if got, want := ui.sections["status"], "Watching: dima_wallhacks"; got != want {
+		t.Fatalf("status = %q, want %q", got, want)
+	}
+	next := s.Clone()
+	next.Language = "uk"
+	m.SettingsChanged(next)
+	if got, want := ui.sections["status"], i18n.T("uk", "server.status.watching", "channel", "dima_wallhacks"); got != want {
+		t.Fatalf("status after switching to Ukrainian = %q, want %q", got, want)
 	}
 }
 

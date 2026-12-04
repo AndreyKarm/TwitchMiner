@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"maps"
 	"math"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/AndreyKarm/TwitchMiner/internal/config"
+	"github.com/AndreyKarm/TwitchMiner/internal/i18n"
 	"github.com/AndreyKarm/TwitchMiner/internal/pubsub"
 	"github.com/AndreyKarm/TwitchMiner/internal/twitch"
 )
@@ -143,6 +143,8 @@ type Miner struct {
 
 	printMu     sync.Mutex
 	lastPrinted string
+	statusMu    sync.Mutex
+	status      message
 
 	seen    *seenCampaigns
 	icons   *gameIcons
@@ -152,6 +154,8 @@ type Miner struct {
 	// pubsubStatus is the last PubSub status, for the metrics. The pool
 	// reports it under its own lock, so it's kept outside m.mu.
 	pubsubStatus atomic.Pointer[pubsub.Status]
+	// lang is the chosen language for console, status and alert text.
+	lang atomic.Value
 
 	// crashed is set when a panic ended the session.
 	crashed atomic.Bool
@@ -231,6 +235,7 @@ func New(settings *config.Store, h *twitch.HTTP, auth *twitch.Auth, ui UI, dataD
 
 		outdatedAlerted: map[string]bool{},
 	}
+	m.lang.Store(initial.Language)
 	m.gql.OnOutdated(m.outdatedChanged)
 	auth.OnInvalid(func() {
 		m.mu.Lock()
@@ -260,7 +265,7 @@ func (m *Miner) Run(ctx context.Context) {
 		}
 		m.runSession(ctx)
 		if m.crashed.Swap(false) {
-			m.print(fmt.Sprintf("Restarting mining in %d seconds after an internal error", int(crashPause.Seconds())))
+			m.print(m.tr("server.console.restarting", "seconds", int(crashPause.Seconds())))
 			if twitch.Sleep(ctx, crashPause) != nil {
 				return
 			}
@@ -272,10 +277,10 @@ func (m *Miner) showLogin(s twitch.LoginState) {
 	m.ui.Publish("login", s)
 	switch s.State {
 	case "checking":
-		m.setStatus("Checking the saved Twitch login...")
+		m.setStatus("server.status.checking_login")
 	case "code":
-		m.setStatus("Waiting for Twitch login")
-		m.print(fmt.Sprintf("Log in by entering code %s at %s", s.UserCode, s.VerificationURI))
+		m.setStatus("server.status.waiting_login")
+		m.print(m.tr("server.console.login_code", "code", s.UserCode, "url", s.VerificationURI))
 		// Alert once when Twitch, not the user, ended a working session.
 		m.mu.Lock()
 		alert := m.hadSession && !m.userLogout && !m.loginAlertSent
@@ -283,14 +288,14 @@ func (m *Miner) showLogin(s twitch.LoginState) {
 		m.mu.Unlock()
 		if alert {
 			m.goSafe("login alert", func() {
-				m.sendAlerts(config.AlertLoginRequired, loginAlert(s.UserCode, s.VerificationURI))
+				m.sendAlerts(config.AlertLoginRequired, loginAlert(m.language(), s.UserCode, s.VerificationURI))
 			})
 		}
 	case "logged_in":
 		m.mu.Lock()
 		m.userLogout, m.loginAlertSent = false, false
 		m.mu.Unlock()
-		m.print(fmt.Sprintf("Logged in as %s", s.Login))
+		m.print(m.tr("server.console.logged_in", "login", s.Login))
 	case "error":
 		m.print(s.Error)
 	}
@@ -414,6 +419,9 @@ func (m *Miner) requestGamesUpdateLocked() {
 // changes rebuild the HTTP client, so saving unrelated settings never
 // interrupts watching.
 func (m *Miner) SettingsChanged(s config.Settings) {
+	if oldLang := m.language(); m.lang.Swap(s.Language) != nil && m.language() != oldLang {
+		m.retranslateStatus()
+	}
 	m.mu.Lock()
 	netChanged := s.ConnectionQuality != m.netQuality || s.Proxy != m.netProxy
 	m.netQuality, m.netProxy = s.ConnectionQuality, s.Proxy
@@ -448,7 +456,7 @@ func (m *Miner) SettingsChanged(s config.Settings) {
 
 	if netChanged {
 		if err := m.http.Configure(s.ConnectionQuality, s.Proxy); err != nil {
-			m.print("Could not apply connection settings: " + err.Error())
+			m.print(m.tr("server.console.connection_failed", "error", err))
 		}
 	}
 	if refreshChanged && loaded {
@@ -504,11 +512,11 @@ func (m *Miner) SetPaused(paused bool) {
 	m.ui.Publish("paused", paused)
 	switch {
 	case paused:
-		m.print("Mining paused")
+		m.print(m.tr("server.console.paused"))
 	case offHours:
-		m.print("Mining resumed; it starts again once the mining hours begin")
+		m.print(m.tr("server.console.resumed_later"))
 	default:
-		m.print("Mining resumed")
+		m.print(m.tr("server.console.resumed"))
 	}
 }
 
@@ -565,9 +573,9 @@ func (m *Miner) applyMiningHours(now time.Time) {
 		return
 	}
 	if allowed {
-		m.print("Mining hours started; resuming mining")
+		m.print(m.tr("server.console.hours_started"))
 	} else {
-		m.print(fmt.Sprintf("Outside the mining hours; mining resumes at %s", sched.Next.Format("15:04")))
+		m.print(m.tr("server.console.hours_ended", "time", sched.Next.Format("15:04")))
 	}
 }
 
@@ -594,7 +602,7 @@ func (m *Miner) Paused() bool {
 
 // Logout forgets the token; the miner falls back to the login screen.
 func (m *Miner) Logout() {
-	m.print("Logging out")
+	m.print(m.tr("server.console.logging_out"))
 	m.mu.Lock()
 	m.userLogout = true
 	m.mu.Unlock()
@@ -636,11 +644,11 @@ func (m *Miner) stateLoop(ctx context.Context) {
 			m.mu.Lock()
 			switch {
 			case m.paused:
-				m.setStatus("Paused")
+				m.setStatus("server.status.paused")
 			case m.offHours:
-				m.setStatus("Outside mining hours")
+				m.setStatus("server.status.off_hours")
 			default:
-				m.setStatus("Idle")
+				m.setStatus("server.status.idle")
 			}
 			m.stopWatchingLocked()
 			drain(m.stateCh)
@@ -677,7 +685,7 @@ func (m *Miner) stateLoop(ctx context.Context) {
 			m.goSafe("campaign alerts", func() { m.deliverStarted(alerts, seen) })
 
 		case StateChannelsCleanup:
-			m.setStatus("Cleaning up channels...")
+			m.setStatus("server.status.cleaning_channels")
 			m.mu.Lock()
 			m.cleanupChannelsLocked(fullCleanup)
 			fullCleanup = false
@@ -689,7 +697,7 @@ func (m *Miner) stateLoop(ctx context.Context) {
 			noWanted := len(m.wanted) == 0
 			m.mu.Unlock()
 			if noWanted {
-				m.printOnce("No active campaigns to mine drops for. Waiting for an active campaign...")
+				m.printOnce(m.tr("server.console.no_campaigns"))
 			}
 
 		case StateChannelsFetch:
@@ -729,7 +737,7 @@ func (m *Miner) inventoryFailed(ctx context.Context, err error) {
 		m.changeStateLocked(StateIdle)
 	}
 	m.mu.Unlock()
-	m.print(fmt.Sprintf("Loading the drops inventory failed, retrying in %d min: %v", int(delay.Minutes()), err))
+	m.print(m.tr("server.console.inventory_failed", "minutes", int(delay.Minutes()), "error", err))
 	m.goSafe("inventory retry", func() {
 		if twitch.Sleep(ctx, delay) == nil {
 			m.RequestInventoryRefresh()
@@ -817,15 +825,14 @@ func (m *Miner) warnLateLocked() {
 				m.lateWarned = map[string]bool{}
 			}
 			m.lateWarned[d.ID] = true
-			text := fmt.Sprintf("%s: %s can't be finished before it ends (needs %s of watching, %s left)",
-				c.Game.Name, d.label(), roughDuration(time.Duration(d.TotalRemainingMinutes())*time.Minute),
-				roughDuration(time.Duration(d.minutesLeft(now))*time.Minute))
+			key := "server.console.late_mining"
 			if skipped {
-				text += ", so it's skipped."
-			} else {
-				text += ". Mining it anyway; Settings can skip drops like this."
+				key = "server.console.late_skipped"
 			}
-			m.print(text)
+			lang := m.language()
+			m.print(i18n.T(lang, key, "game", c.Game.Name, "drop", d.label(),
+				"needed", roughDuration(lang, time.Duration(d.TotalRemainingMinutes())*time.Minute),
+				"left", roughDuration(lang, time.Duration(d.minutesLeft(now))*time.Minute)))
 		}
 	}
 }
@@ -875,7 +882,7 @@ func (m *Miner) unsubscribeLocked(chs []*Channel) {
 // channels for wanted games without an ACL, and live preferred channels
 // streaming a wanted game.
 func (m *Miner) fetchChannels(ctx context.Context) {
-	m.setStatus("Gathering channels...")
+	m.setStatus("server.status.gathering_channels")
 	nextHour := time.Now().Add(time.Hour)
 
 	m.mu.Lock()
@@ -907,7 +914,7 @@ func (m *Miner) fetchChannels(ctx context.Context) {
 
 	// The new channel objects aren't shared yet, so they're filled without the lock.
 	if err := m.bulkCheckOnline(ctx, aclNew); err != nil && ctx.Err() == nil {
-		m.print("Checking campaign channels failed: " + err.Error())
+		m.print(m.tr("server.console.channel_check_failed", "error", err))
 	}
 	var directory []*Channel
 	for _, g := range noACL {
@@ -916,7 +923,7 @@ func (m *Miner) fetchChannels(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			m.print(fmt.Sprintf("Loading live channels for %s failed: %v", g.Name, err))
+			m.print(m.tr("server.console.live_channels_failed", "game", g.Name, "error", err))
 			continue
 		}
 		directory = append(directory, chs...)
@@ -1011,7 +1018,7 @@ func (m *Miner) fetchChannels(ctx context.Context) {
 }
 
 func (m *Miner) switchChannel() {
-	m.setStatus("Switching channel...")
+	m.setStatus("server.status.switching_channel")
 	m.mu.Lock()
 	var next *Channel
 	selected := m.channels[m.selectedID]
@@ -1058,7 +1065,7 @@ func (m *Miner) switchChannel() {
 		}
 	}
 
-	var status string
+	var status message
 	switch {
 	case next != nil:
 		m.watchLocked(next, true)
@@ -1069,17 +1076,17 @@ func (m *Miner) switchChannel() {
 		}
 		drain(m.stateCh)
 	case watching != nil && m.canWatchLocked(watching):
-		status = m.watchingTextLocked(watching)
+		status = m.watchingMessageLocked(watching)
 		drain(m.stateCh)
 	default:
 		m.changeStateLocked(StateIdle)
 	}
 	m.mu.Unlock()
 
-	if status != "" {
-		m.setStatus(status)
+	if status.key != "" {
+		m.setStatus(status.key, status.args...)
 	} else if next == nil {
-		m.print("No available channels to watch. Waiting for an ONLINE channel...")
+		m.print(m.tr("server.console.no_channels"))
 	}
 }
 
@@ -1206,11 +1213,11 @@ func (m *Miner) activeCampaignLocked(ch *Channel) *Campaign {
 
 // --- watching ---
 
-func (m *Miner) watchingTextLocked(ch *Channel) string {
+func (m *Miner) watchingMessageLocked(ch *Channel) message {
 	if m.manualGame != nil {
-		return fmt.Sprintf("Manual mode: watching %s for %s", ch.Name(), m.manualGame.Name)
+		return message{"server.status.watching_manual", []any{"channel", ch.Name(), "game", m.manualGame.Name}}
 	}
-	return "Watching: " + ch.Name()
+	return message{"server.status.watching", []any{"channel", ch.Name()}}
 }
 
 func (m *Miner) watchLocked(ch *Channel, announce bool) {
@@ -1218,9 +1225,9 @@ func (m *Miner) watchLocked(ch *Channel, announce bool) {
 	signal(m.watchCh)
 	m.dirty |= dirtyChannels
 	if announce {
-		text := m.watchingTextLocked(ch)
-		m.print(text)
-		m.setStatus(text)
+		msg := m.watchingMessageLocked(ch)
+		m.print(m.tr(msg.key, msg.args...))
+		m.setStatus(msg.key, msg.args...)
 	}
 }
 
@@ -1267,7 +1274,41 @@ func (m *Miner) clearManualLocked(reason string) bool {
 
 // --- output ---
 
-func (m *Miner) setStatus(text string) { m.ui.Publish("status", text) }
+// language is the chosen language for server text, English when the
+// dashboard follows the browser.
+func (m *Miner) language() string {
+	if l, _ := m.lang.Load().(string); l != "" {
+		return l
+	}
+	return i18n.Fallback
+}
+
+// tr translates a server message into the chosen language.
+func (m *Miner) tr(key string, args ...any) string { return i18n.T(m.language(), key, args...) }
+
+// message is a catalog key with its placeholder arguments.
+type message struct {
+	key  string
+	args []any
+}
+
+// setStatus shows a status line on the dashboard. It's kept as a key so a
+// language change can show it again translated.
+func (m *Miner) setStatus(key string, args ...any) {
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	m.status = message{key, args}
+	m.ui.Publish("status", m.tr(key, args...))
+}
+
+// retranslateStatus shows the current status line in the chosen language.
+func (m *Miner) retranslateStatus() {
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	if m.status.key != "" {
+		m.ui.Publish("status", m.tr(m.status.key, m.status.args...))
+	}
+}
 
 func (m *Miner) print(msg string) {
 	m.printMu.Lock()

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AndreyKarm/TwitchMiner/internal/config"
+	"github.com/AndreyKarm/TwitchMiner/internal/i18n"
 	"github.com/AndreyKarm/TwitchMiner/internal/notify"
 	"github.com/AndreyKarm/TwitchMiner/internal/twitch"
 )
@@ -83,7 +84,7 @@ func (m *Miner) findTelegramChats(ctx context.Context, token, proxy string) {
 			// Errors never contain the token; show each one once.
 			if err.Error() != lastErr {
 				lastErr = err.Error()
-				m.print("Finding your Telegram chat ID: " + lastErr)
+				m.print(m.tr("server.console.telegram_finding", "error", lastErr))
 			}
 			if twitch.Sleep(ctx, chatPollRetry) != nil {
 				return
@@ -93,28 +94,28 @@ func (m *Miner) findTelegramChats(ctx context.Context, token, proxy string) {
 		lastErr, offset = "", next
 		for _, c := range chats {
 			m.foundChat(token, c)
-			if err := n.Telegram(ctx, token, c.ID, chatIDReply(c)); err != nil && ctx.Err() == nil {
-				m.print("Couldn't send the chat ID to " + chatLabel(c) + ": " + err.Error())
+			if err := n.Telegram(ctx, token, c.ID, chatIDReply(m.language(), c)); err != nil && ctx.Err() == nil {
+				m.print(m.tr("server.console.telegram_reply_failed", "chat", chatLabel(m.language(), c), "error", err))
 			}
 		}
 	}
 }
 
-func chatIDReply(c notify.TelegramChat) notify.Message {
+func chatIDReply(lang string, c notify.TelegramChat) notify.Message {
 	return notify.Message{
-		Title: "Your chat ID is " + c.ID,
+		Title: i18n.T(lang, "server.alert.chat_id_title", "id", c.ID),
 		Lines: []string{
-			"Paste it into TwitchMiner: Settings → Alerts → Telegram → Chat ID, then press Save.",
-			"Or press Use next to this chat in the same place.",
+			i18n.T(lang, "server.alert.chat_id_line1"),
+			i18n.T(lang, "server.alert.chat_id_line2"),
 		},
 	}
 }
 
-func chatLabel(c notify.TelegramChat) string {
+func chatLabel(lang string, c notify.TelegramChat) string {
 	if c.Name != "" {
 		return c.Name
 	}
-	return "chat " + c.ID
+	return i18n.T(lang, "server.console.chat", "id", c.ID)
 }
 
 // foundChat puts c at the top of the chats offered in the dashboard,

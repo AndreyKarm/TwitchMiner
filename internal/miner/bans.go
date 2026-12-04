@@ -2,12 +2,12 @@ package miner
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/AndreyKarm/TwitchMiner/internal/config"
+	"github.com/AndreyKarm/TwitchMiner/internal/i18n"
 	"github.com/AndreyKarm/TwitchMiner/internal/twitch"
 )
 
@@ -133,7 +133,7 @@ func (m *Miner) banFoundLocked(ch *Channel) {
 		return
 	}
 	m.bansNoted[ch.ID] = ch.bannedUntil
-	m.print(banText(ch.Name(), ch.bannedUntil, time.Now()))
+	m.print(banText(m.language(), ch.Name(), ch.bannedUntil, time.Now()))
 	if ch.bannedUntil.Equal(banForever) {
 		return
 	}
@@ -155,14 +155,13 @@ func (m *Miner) banFoundLocked(ch *Channel) {
 	})
 }
 
-func banText(channel string, until, now time.Time) string {
+func banText(lang, channel string, until, now time.Time) string {
 	if until.Equal(banForever) {
-		return fmt.Sprintf("You're banned from %s's chat, so it can't earn drops. Skipping that channel.", channel)
+		return i18n.T(lang, "server.console.banned", "channel", channel)
 	}
-	layout := "15:04"
+	at := until.Local().Format("15:04")
 	if until.Sub(now) >= 24*time.Hour {
-		layout = "Jan 2 15:04"
+		at = i18n.FormatTime(lang, until.Local())
 	}
-	return fmt.Sprintf("You're timed out in %s's chat until %s, so it can't earn drops until then. Skipping that channel.",
-		channel, until.Local().Format(layout))
+	return i18n.T(lang, "server.console.timed_out", "channel", channel, "time", at)
 }

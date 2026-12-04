@@ -29,7 +29,7 @@ var (
 // Recovered logs a recovered panic and exits if it left the miner locked.
 func (m *Miner) Recovered(where string, r any) {
 	slog.Error("recovered from an internal error", "in", where, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
-	m.print(fmt.Sprintf("Internal error in %s; recovered. Details are in the log.", where))
+	m.print(m.tr("server.console.recovered", "where", where))
 	if !m.lockFree(lockLeakWait) {
 		slog.Error("the internal error left the miner locked; exiting so it can be restarted")
 		exitProcess(1)
@@ -147,7 +147,7 @@ func (m *Miner) watchForResume(ctx context.Context) {
 }
 
 func (m *Miner) resumed(gap time.Duration) {
-	m.print(fmt.Sprintf("Woke up after about %s asleep; reconnecting and checking for campaigns", roughDuration(gap)))
+	m.print(m.tr("server.console.woke_up", "duration", roughDuration(m.language(), gap)))
 	m.mu.Lock()
 	pool := m.pool
 	m.restartWatchingLocked()

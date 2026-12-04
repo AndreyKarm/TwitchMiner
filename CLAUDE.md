@@ -95,5 +95,11 @@ checkout if there is one (ask where), or read it on GitHub.
   than a pink box. Text on pink uses `--on-primary`, because white on this pink
   is too faint to read. Warnings use `--warn`. `app.css` is the shared base
   style; override it in `dashboard.css` instead of editing it.
+- User-visible text is translated: `t('ns.key')` in the frontend, `data-i18n*`
+  attributes in HTML, `m.tr`/`i18n.E` on the server. Add each new key to
+  `internal/i18n/locales/en.json` and to every other catalog (English stands in
+  where one is missing). `go test ./internal/i18n` fails on keys used but not in
+  English, unused keys, and placeholder mismatches. Plurals are objects keyed by
+  CLDR form: one/other, plus few/many for Polish and Ukrainian.
 - Keep README.md in step with user-visible behaviour, including its "Not ported
   yet" list.

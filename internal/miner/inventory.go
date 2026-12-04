@@ -3,7 +3,6 @@ package miner
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -17,7 +16,7 @@ import (
 // fetchInventory loads in-progress and available campaigns, merges in
 // their details and replaces the miner's inventory.
 func (m *Miner) fetchInventory(ctx context.Context) error {
-	m.setStatus("Fetching inventory...")
+	m.setStatus("server.status.fetching_inventory")
 	resp, err := m.gql.Do1(ctx, config.OpInventory)
 	if err != nil {
 		return err
@@ -57,10 +56,10 @@ func (m *Miner) fetchInventory(ctx context.Context) error {
 	m.catalogHidden = catalog == nil
 	m.mu.Unlock()
 	if warn {
-		m.print("Twitch hides its campaign list from this login type, so campaigns for your listed games are found through their live channels.")
+		m.print(m.tr("server.console.hidden_campaigns"))
 	}
 	if catalog == nil {
-		m.setStatus("Looking for campaigns on live channels...")
+		m.setStatus("server.status.looking_on_channels")
 		discovered, err := m.discoverCampaigns(ctx, data)
 		if err != nil {
 			return err
@@ -81,7 +80,7 @@ func (m *Miner) fetchInventory(ctx context.Context) error {
 		}
 	}
 
-	m.setStatus("Fetching campaigns...")
+	m.setStatus("server.status.fetching_campaigns")
 	details, err := m.fetchCampaignDetails(ctx, available)
 	if err != nil {
 		return err
@@ -253,7 +252,7 @@ func (m *Miner) claimDrop(ctx context.Context, d *Drop) bool {
 		d.RealMinutes, d.ExtraMinutes = d.RequiredMinutes, 0
 		c := d.Campaign
 		claimedN, total := c.claimedCount()
-		m.print(fmt.Sprintf("Claimed drop: %s %s (%d/%d)", c.Game.Name, d.rewardsText(), claimedN, total))
+		m.print(m.tr("server.console.claimed", "game", c.Game.Name, "rewards", d.rewardsText(), "n", claimedN, "total", total))
 		claimed, completed := m.claimAlertsLocked(d)
 		record := claimRecordLocked(d, m.watching, time.Now())
 		m.goSafe("claim history", func() { m.recordClaim(record) })

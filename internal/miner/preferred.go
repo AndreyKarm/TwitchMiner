@@ -106,7 +106,7 @@ func (m *Miner) checkPreferred(ctx context.Context) {
 	names := m.notePreferredLocked(found)
 	m.mu.Unlock()
 	if len(names) > 0 {
-		m.print("Preferred channel live: " + strings.Join(names, ", ") + ". Reloading campaigns...")
+		m.print(m.tr("server.console.preferred_live", "channels", strings.Join(names, ", ")))
 	}
 }
 

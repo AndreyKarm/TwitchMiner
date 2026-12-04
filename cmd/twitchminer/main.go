@@ -24,6 +24,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/AndreyKarm/TwitchMiner/internal/config"
+	"github.com/AndreyKarm/TwitchMiner/internal/i18n"
 	"github.com/AndreyKarm/TwitchMiner/internal/miner"
 	"github.com/AndreyKarm/TwitchMiner/internal/twitch"
 	"github.com/AndreyKarm/TwitchMiner/internal/update"
@@ -140,7 +141,13 @@ func run() error {
 		Enabled:   func() bool { return settings.Get().CheckUpdates },
 		Proxy:     func() string { return settings.Get().Proxy },
 		Publish:   func(r *update.Release) { hub.Publish("update", r) },
-		Print:     hub.Print,
+		Announce: func(r update.Release) {
+			lang := settings.Get().Language
+			if lang == "" {
+				lang = i18n.Fallback
+			}
+			hub.Print(i18n.T(lang, "server.console.new_version", "version", r.Version, "url", r.URL))
+		},
 	}
 	go updates.Run(ctx)
 	done := make(chan struct{})

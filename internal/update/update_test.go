@@ -82,10 +82,10 @@ func TestCheckerPublishesNewerRelease(t *testing.T) {
 	enabled := true
 	c := &Checker{
 		Current: "v0.2.0", UserAgent: "test",
-		Enabled: func() bool { mu.Lock(); defer mu.Unlock(); return enabled },
-		Proxy:   func() string { return "" },
-		Publish: func(r *Release) { mu.Lock(); got = r; mu.Unlock() },
-		Print:   func(s string) { mu.Lock(); printed = append(printed, s); mu.Unlock() },
+		Enabled:  func() bool { mu.Lock(); defer mu.Unlock(); return enabled },
+		Proxy:    func() string { return "" },
+		Publish:  func(r *Release) { mu.Lock(); got = r; mu.Unlock() },
+		Announce: func(r Release) { mu.Lock(); printed = append(printed, r.Version); mu.Unlock() },
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

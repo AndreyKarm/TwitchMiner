@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/AndreyKarm/TwitchMiner/internal/config"
+	"github.com/AndreyKarm/TwitchMiner/internal/i18n"
 	"github.com/AndreyKarm/TwitchMiner/internal/notify"
 )
 
@@ -101,9 +101,10 @@ func (m *Miner) wouldMineLocked(c *Campaign) bool {
 }
 
 func (m *Miner) campaignAlertLocked(c *Campaign) notify.Message {
-	lines := []string{"Game: " + c.Game.Name}
-	ends := c.EndsAt.Local()
-	lines = append(lines, fmt.Sprintf("Ends %s (in %s)", ends.Format("Mon 2 Jan 15:04"), roughDuration(time.Until(c.EndsAt))))
+	lang := m.language()
+	lines := []string{i18n.T(lang, "server.alert.game", "game", c.Game.Name)}
+	lines = append(lines, i18n.T(lang, "server.alert.ends",
+		"time", i18n.FormatTime(lang, c.EndsAt.Local()), "duration", roughDuration(lang, time.Until(c.EndsAt))))
 	var rewards []string
 	seen := map[string]bool{}
 	for _, d := range c.watchDrops() {
@@ -115,23 +116,23 @@ func (m *Miner) campaignAlertLocked(c *Campaign) notify.Message {
 		}
 	}
 	if len(rewards) > 6 {
-		rewards = append(rewards[:6], fmt.Sprintf("and %d more", len(rewards)-6))
+		rewards = append(rewards[:6], i18n.T(lang, "server.alert.more", "n", len(rewards)-6))
 	}
 	if len(rewards) > 0 {
-		lines = append(lines, "Rewards: "+strings.Join(rewards, ", "))
+		lines = append(lines, i18n.T(lang, "server.alert.rewards", "rewards", strings.Join(rewards, ", ")))
 	}
-	return notify.Message{Title: "Drops campaign started: " + c.Name, URL: c.URL(), Lines: lines, Image: c.Game.BoxArtURL}
+	return notify.Message{Title: i18n.T(lang, "server.alert.campaign_started", "campaign", c.Name), URL: c.URL(), Lines: lines, Image: c.Game.BoxArtURL}
 }
 
-func roughDuration(d time.Duration) string {
+func roughDuration(lang string, d time.Duration) string {
 	hours := int(d.Hours())
 	switch {
 	case hours >= 48:
-		return fmt.Sprintf("%dd %dh", hours/24, hours%24)
+		return i18n.T(lang, "time.dh", "d", hours/24, "h", hours%24)
 	case hours >= 1:
-		return fmt.Sprintf("%dh %dm", hours, int(d.Minutes())%60)
+		return i18n.T(lang, "time.hm", "h", hours, "m", int(d.Minutes())%60)
 	}
-	return fmt.Sprintf("%dm", max(int(d.Minutes()), 0))
+	return i18n.T(lang, "time.m", "m", max(int(d.Minutes()), 0))
 }
 
 // deliverStarted saves the seen list and announces newly started campaigns.
@@ -162,7 +163,7 @@ func (m *Miner) sendAlerts(event string, msgs ...notify.Message) {
 	for _, msg := range msgs {
 		msg.Event = event
 		for _, err := range m.send(ctx, s, msg) {
-			m.print("Alert failed: " + err.Error())
+			m.print(m.tr("server.console.alert_failed", "error", err))
 		}
 	}
 }
@@ -180,17 +181,19 @@ func (m *Miner) claimAlertsLocked(d *Drop) (claimed notify.Message, completed *n
 	if len(d.Benefits) > 0 && d.Benefits[0].ImageURL != "" {
 		image = d.Benefits[0].ImageURL
 	}
+	lang := m.language()
+	game := i18n.T(lang, "server.alert.game", "game", c.Game.Name)
 	claimed = notify.Message{
-		Title: "Drop received: " + rewards,
+		Title: i18n.T(lang, "server.alert.drop_received", "rewards", rewards),
 		URL:   "https://www.twitch.tv/drops/inventory",
-		Lines: []string{"Game: " + c.Game.Name, fmt.Sprintf("Campaign: %s (%d of %d claimed)", c.Name, n, total)},
+		Lines: []string{game, i18n.T(lang, "server.alert.campaign_line", "campaign", c.Name, "n", n, "total", total)},
 		Image: image,
 	}
 	if total > 0 && n == total {
 		completed = &notify.Message{
-			Title: "Campaign completed: " + c.Name,
+			Title: i18n.T(lang, "server.alert.campaign_completed", "campaign", c.Name),
 			URL:   c.URL(),
-			Lines: []string{"Game: " + c.Game.Name, fmt.Sprintf("All %d drops claimed.", total)},
+			Lines: []string{game, i18n.T(lang, "server.alert.all_claimed", "n", total)},
 			Image: c.Game.BoxArtURL,
 		}
 	}
@@ -199,25 +202,25 @@ func (m *Miner) claimAlertsLocked(d *Drop) (claimed notify.Message, completed *n
 
 // loginAlert asks the user to log in again, with the code so it can be done
 // from a phone.
-func loginAlert(code, link string) notify.Message {
+func loginAlert(lang, code, link string) notify.Message {
 	return notify.Message{
-		Title: "Twitch login needed",
+		Title: i18n.T(lang, "server.alert.login_title"),
 		URL:   link,
 		Lines: []string{
-			"Twitch logged TwitchMiner out, so mining has stopped.",
-			"Enter code " + code + " at twitch.tv/activate, or open the dashboard.",
+			i18n.T(lang, "server.alert.login_line1"),
+			i18n.T(lang, "server.alert.login_line2", "code", code),
 		},
 	}
 }
 
 // outdatedAlert says Twitch stopped accepting requests the miner relies on.
-func outdatedAlert(ops []string) notify.Message {
+func outdatedAlert(lang string, ops []string) notify.Message {
 	return notify.Message{
-		Title: "TwitchMiner needs an update",
+		Title: i18n.T(lang, "server.alert.outdated_title"),
 		URL:   config.ReleasesURL,
 		Lines: []string{
-			"Twitch no longer accepts these requests: " + strings.Join(ops, ", ") + ".",
-			"Mining may not work until TwitchMiner is updated.",
+			i18n.T(lang, "server.alert.outdated_line1", "requests", strings.Join(ops, ", ")),
+			i18n.T(lang, "server.alert.outdated_line2"),
 		},
 	}
 }
@@ -239,7 +242,7 @@ func (m *Miner) outdatedChanged(ops []string) {
 	if len(fresh) == 0 {
 		return
 	}
-	msg := outdatedAlert(fresh)
+	msg := outdatedAlert(m.language(), fresh)
 	m.print(msg.Title + ". " + strings.Join(msg.Lines, " "))
 	m.goSafe("update alert", func() { m.sendAlerts(config.AlertUpdateNeeded, msg) })
 }
@@ -271,26 +274,26 @@ func (m *Miner) TestAlert(ctx context.Context, target string) error {
 	s := m.settings.Get()
 	msg := notify.Message{
 		Event: "test",
-		Title: "TwitchMiner test alert",
-		Lines: []string{"Alerts work. You'll get a message like this when a drops campaign starts."},
+		Title: m.tr("server.alert.test_title"),
+		Lines: []string{m.tr("server.alert.test_line")},
 	}
 	n := notify.New(s.Proxy)
 	switch target {
 	case "telegram":
 		if s.TelegramBotToken == "" || s.TelegramChatID == "" {
-			return errors.New("save a Telegram bot token and chat ID first")
+			return i18n.E("server.error.test_telegram")
 		}
 		return n.Telegram(ctx, s.TelegramBotToken, s.TelegramChatID, msg)
 	case "discord":
 		if s.DiscordWebhookURL == "" {
-			return errors.New("save a Discord webhook first")
+			return i18n.E("server.error.test_discord")
 		}
 		return n.Discord(ctx, s.DiscordWebhookURL, msg)
 	case "webhook":
 		if s.WebhookURL == "" {
-			return errors.New("save a webhook address first")
+			return i18n.E("server.error.test_webhook")
 		}
 		return n.Webhook(ctx, s.WebhookURL, s.WebhookFormat, msg)
 	}
-	return errors.New("unknown alert channel")
+	return i18n.E("server.error.unknown_target")
 }

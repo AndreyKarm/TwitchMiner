@@ -6,11 +6,12 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/AndreyKarm/TwitchMiner/internal/i18n"
 )
 
 // MinPasswordLength is the shortest dashboard password accepted.
@@ -76,10 +77,10 @@ func validPasswordHash(encoded string) bool {
 
 func checkNewPassword(pw string) error {
 	if utf8.RuneCountInString(pw) < MinPasswordLength {
-		return fmt.Errorf("the dashboard password needs at least %d characters", MinPasswordLength)
+		return i18n.E("server.error.password_short", "n", MinPasswordLength)
 	}
 	if len(pw) > 1024 {
-		return errors.New("the dashboard password is too long")
+		return i18n.E("server.error.password_long")
 	}
 	return nil
 }

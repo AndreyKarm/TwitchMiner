@@ -196,14 +196,14 @@ func (m *Miner) onChannelUpdateLocked(ch *Channel, before, after *Stream) {
 	switch {
 	case before == nil && after != nil:
 		if m.canWatchLocked(ch) && m.shouldSwitchLocked(ch) {
-			m.print(ch.Name() + " goes ONLINE, switching...")
+			m.print(m.tr("server.console.online", "channel", ch.Name()))
 			m.watchLocked(ch, true)
 		} else {
 			slog.Info("channel goes online", "channel", ch.Name())
 		}
 	case before != nil && after == nil:
 		if watchingThis {
-			m.print(ch.Name() + " goes OFFLINE, switching...")
+			m.print(m.tr("server.console.offline", "channel", ch.Name()))
 			m.changeStateLocked(StateChannelSwitch)
 		} else {
 			slog.Info("channel goes offline", "channel", ch.Name())

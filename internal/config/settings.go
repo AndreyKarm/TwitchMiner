@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/AndreyKarm/TwitchMiner/internal/i18n"
 )
 
 // Benefit distribution types Twitch reports for drop rewards.
@@ -66,6 +68,9 @@ type Settings struct {
 	HideExpiredAfterHours int `json:"hide_expired_after_hours"`
 	// CheckUpdates looks for newer TwitchMiner releases on GitHub.
 	CheckUpdates bool `json:"check_updates"`
+	// Language is a catalog code from i18n.Languages, or "" to follow the
+	// browser. Server messages use English when it's "".
+	Language string `json:"language"`
 	// Proxy is an optional http(s) or socks5 proxy URL.
 	Proxy string `json:"proxy"`
 	// PriorityEndingSoonest orders the listed games by their soonest-ending
@@ -210,7 +215,7 @@ func (s *Settings) Normalize() error {
 	s.BlockedChannels = blocked
 	for _, login := range blocked {
 		if slices.Contains(preferred, login) {
-			return fmt.Errorf("%s can't be both preferred and blocked", login)
+			return i18n.E("server.error.both_lists", "channel", login)
 		}
 	}
 	if s.MiningBenefits == nil {
@@ -236,12 +241,12 @@ func (s *Settings) Normalize() error {
 	if s.Proxy != "" {
 		u, err := url.Parse(s.Proxy)
 		if err != nil || u.Host == "" {
-			return errors.New("proxy must be a full URL, like http://host:port")
+			return i18n.E("server.error.proxy_url")
 		}
 		switch u.Scheme {
 		case "http", "https", "socks5", "socks5h":
 		default:
-			return fmt.Errorf("unsupported proxy scheme %q", u.Scheme)
+			return i18n.E("server.error.proxy_scheme", "scheme", u.Scheme)
 		}
 	}
 	// Errors below never repeat the submitted values, which may be secrets.
@@ -249,19 +254,19 @@ func (s *Settings) Normalize() error {
 	s.TelegramChatID = strings.TrimSpace(s.TelegramChatID)
 	s.DiscordWebhookURL = strings.TrimSpace(s.DiscordWebhookURL)
 	if s.TelegramBotToken != "" && !telegramTokenPattern.MatchString(s.TelegramBotToken) {
-		return errors.New("that doesn't look like a Telegram bot token (it should be like 123456:ABC-DEF...)")
+		return i18n.E("server.error.telegram_token")
 	}
 	if s.TelegramChatID != "" && !telegramChatPattern.MatchString(s.TelegramChatID) {
-		return errors.New("the Telegram chat ID should be a number or an @channel name")
+		return i18n.E("server.error.telegram_chat")
 	}
 	if s.DiscordWebhookURL != "" && !discordWebhookPattern.MatchString(s.DiscordWebhookURL) {
-		return errors.New("the Discord webhook should be a https://discord.com/api/webhooks/... URL")
+		return i18n.E("server.error.discord_webhook")
 	}
 	s.WebhookURL = strings.TrimSpace(s.WebhookURL)
 	if s.WebhookURL != "" {
 		u, err := url.Parse(s.WebhookURL)
 		if err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
-			return errors.New("the webhook should be a full http:// or https:// URL")
+			return i18n.E("server.error.webhook_url")
 		}
 	}
 	if s.WebhookFormat != WebhookText {
@@ -270,10 +275,14 @@ func (s *Settings) Normalize() error {
 	s.MiningHoursStart = strings.TrimSpace(s.MiningHoursStart)
 	s.MiningHoursEnd = strings.TrimSpace(s.MiningHoursEnd)
 	if _, err := parseClock(s.MiningHoursStart); err != nil {
-		return fmt.Errorf("mining hours start: %w", err)
+		return i18n.E("server.error.hours_start", "value", s.MiningHoursStart)
 	}
 	if _, err := parseClock(s.MiningHoursEnd); err != nil {
-		return fmt.Errorf("mining hours end: %w", err)
+		return i18n.E("server.error.hours_end", "value", s.MiningHoursEnd)
+	}
+	s.Language = strings.TrimSpace(s.Language)
+	if s.Language != "" && !i18n.Known(s.Language) {
+		return i18n.E("server.error.language", "value", s.Language)
 	}
 	if s.DashboardPasswordHash != "" && !validPasswordHash(s.DashboardPasswordHash) {
 		return errors.New("the saved dashboard password is unreadable")
@@ -327,7 +336,7 @@ func preparePatch(patch []byte, fixedPassword bool) ([]byte, error) {
 	}
 	clearPassword := string(fields["clear_dashboard_password"]) == "true"
 	if (password != "" || clearPassword) && fixedPassword {
-		return nil, errors.New("the dashboard password is set by TWITCHMINER_PASSWORD or -password, so change it there")
+		return nil, i18n.E("server.error.password_fixed")
 	}
 	switch {
 	case clearPassword:
@@ -378,7 +387,7 @@ func channelLogins(values []string) ([]string, error) {
 			continue
 		}
 		if !channelLoginPattern.MatchString(login) {
-			return nil, fmt.Errorf("%q isn't a Twitch channel name", strings.TrimSpace(v))
+			return nil, i18n.E("server.error.channel_name", "value", strings.TrimSpace(v))
 		}
 		out = append(out, login)
 	}

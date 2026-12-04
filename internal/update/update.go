@@ -133,8 +133,9 @@ type Checker struct {
 	// Publish receives the newer release, or nil when there's none or
 	// checks are off.
 	Publish func(*Release)
-	// Print reports a newly found release in the console.
-	Print func(string)
+	// Announce reports a newly found release in the console, once per
+	// version.
+	Announce func(Release)
 }
 
 // Run checks until ctx ends. It does nothing for development builds.
@@ -189,7 +190,7 @@ func (c *Checker) Run(ctx context.Context) {
 		c.Publish(found)
 		if announced != rel.Version {
 			announced = rel.Version
-			c.Print(fmt.Sprintf("TwitchMiner %s is available: %s", rel.Version, rel.URL))
+			c.Announce(rel)
 		}
 	}
 }

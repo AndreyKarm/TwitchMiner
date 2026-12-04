@@ -19,17 +19,17 @@
 				<img src="/static/favicon.svg" alt="" width="26" height="26">
 				<span>TwitchMiner</span>
 			</a>
-			<nav class="tabs" id="tabs" role="tablist" aria-label="Sections" hidden>
-				<button class="tab" role="tab" data-tab="main" aria-selected="true">Dashboard</button>
-				<button class="tab" role="tab" data-tab="games" aria-selected="false">Games</button>
-				<button class="tab" role="tab" data-tab="inventory" aria-selected="false">Inventory</button>
-				<button class="tab" role="tab" data-tab="history" aria-selected="false">History</button>
-				<button class="tab" role="tab" data-tab="stats" aria-selected="false">Stats</button>
-				<button class="tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
+			<nav class="tabs" id="tabs" role="tablist" aria-label="Sections" data-i18n-aria-label="page.sections" hidden>
+				<button class="tab" role="tab" data-tab="main" aria-selected="true" data-i18n="page.tab_main">Dashboard</button>
+				<button class="tab" role="tab" data-tab="games" aria-selected="false" data-i18n="page.tab_games">Games</button>
+				<button class="tab" role="tab" data-tab="inventory" aria-selected="false" data-i18n="page.tab_inventory">Inventory</button>
+				<button class="tab" role="tab" data-tab="history" aria-selected="false" data-i18n="page.tab_history">History</button>
+				<button class="tab" role="tab" data-tab="stats" aria-selected="false" data-i18n="page.tab_stats">Stats</button>
+				<button class="tab" role="tab" data-tab="settings" aria-selected="false" data-i18n="page.tab_settings">Settings</button>
 			</nav>
 			<div class="topbar-right">
-				<span class="conn" id="conn" title="Dashboard connection"><span class="dot"></span><span id="conn-text">Connecting</span></span>
-				<span class="pubsub muted" id="pubsub" title="Twitch PubSub connections"></span>
+				<span class="conn" id="conn" title="Dashboard connection" data-i18n-title="page.connection"><span class="dot"></span><span id="conn-text" data-i18n="page.connecting">Connecting</span></span>
+				<span class="pubsub muted" id="pubsub" title="Twitch PubSub connections" data-i18n-title="page.pubsub_title"></span>
 				<span class="account" id="account" hidden></span>
 			</div>
 		</div>
@@ -41,11 +41,11 @@
 			<span class="status" id="status" role="status">Starting...</span>
 			<span class="pill pill-manual" id="manual" hidden>
 				<span id="manual-text"></span>
-				<button class="link-button" id="manual-exit" type="button">Back to auto</button>
+				<button class="link-button" id="manual-exit" type="button" data-i18n="page.back_to_auto">Back to auto</button>
 			</span>
 			<div class="statusbar-actions">
 				<span class="checks" id="checks" hidden></span>
-				<button class="btn-ghost small-btn" id="check-now" type="button" hidden>Check for campaigns</button>
+				<button class="btn-ghost small-btn" id="check-now" type="button" data-i18n="page.check_campaigns" hidden>Check for campaigns</button>
 				<button class="btn-ghost small-btn" id="pause" type="button" hidden>Pause</button>
 			</div>
 		</div>
@@ -63,28 +63,28 @@
 			<div class="grid">
 				<div class="col">
 					<article class="panel">
-						<h2>Now mining</h2>
+						<h2 data-i18n="page.now_mining">Now mining</h2>
 						<div id="progress"></div>
 					</article>
 					<article class="panel">
 						<div class="panel-head">
-							<h2>Mining queue</h2>
+							<h2 data-i18n="page.mining_queue">Mining queue</h2>
 							<span class="muted small" id="wanted-count"></span>
 						</div>
 						<div id="wanted"></div>
 					</article>
 					<article class="panel">
-						<h2>Console</h2>
+						<h2 data-i18n="page.console">Console</h2>
 						<div class="console" id="console" role="log" aria-live="polite"></div>
 					</article>
 				</div>
 				<div class="col">
 					<article class="panel panel-channels">
 						<div class="panel-head">
-							<h2>Channels</h2>
+							<h2 data-i18n="page.channels">Channels</h2>
 							<span class="muted small" id="channels-count"></span>
 						</div>
-						<p class="hint">Click a channel to watch it. Picking another game switches to manual mode.</p>
+						<p class="hint" data-i18n="page.channels_hint">Click a channel to watch it. Picking another game switches to manual mode.</p>
 						<div class="channel-list" id="channels"></div>
 					</article>
 				</div>
@@ -93,47 +93,47 @@
 
 		<section id="tab-games" class="tab-panel" role="tabpanel" hidden>
 			<div class="game-search">
-				<label class="sr-only" for="game-input">Add a game to watch</label>
+				<label class="sr-only" for="game-input" data-i18n="page.add_game_label">Add a game to watch</label>
 				<div class="combo" id="game-combo">
 					<svg class="combo-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
 					<input id="game-input" type="text" role="combobox" autocomplete="off" spellcheck="false"
 						aria-autocomplete="list" aria-expanded="false" aria-controls="game-suggestions"
-						placeholder="Search any game on Twitch">
-					<ul class="suggestions" id="game-suggestions" role="listbox" aria-label="Suggested games" hidden></ul>
+						placeholder="Search any game on Twitch" data-i18n-placeholder="page.game_search">
+					<ul class="suggestions" id="game-suggestions" role="listbox" aria-label="Suggested games" data-i18n-aria-label="page.suggested_games" hidden></ul>
 				</div>
 			</div>
 			<div class="games-layout">
 				<article class="panel">
 					<div class="panel-head">
-						<h2>Watch list</h2>
+						<h2 data-i18n="page.watch_list">Watch list</h2>
 						<span class="muted small" id="watch-count"></span>
 					</div>
 					<p class="hint" id="watch-hint">Mined from top to bottom. Drag a game to change its priority.</p>
 					<ol class="game-list" id="games" aria-describedby="drag-help"></ol>
-					<p class="sr-only" id="drag-help">Focus a drag handle and press the up or down arrow key to move the game.</p>
+					<p class="sr-only" id="drag-help" data-i18n="page.drag_help">Focus a drag handle and press the up or down arrow key to move the game.</p>
 					<label class="toggle">
 						<input type="checkbox" id="ending-soonest">
 						<span class="toggle-track"></span>
 						<span class="toggle-label">
-							Mine the campaign that ends soonest first
-							<small>Listed games are mined in order of their earliest-ending campaign, so time-limited rewards come first. List order breaks ties.</small>
+							<span data-i18n="page.ending_soonest">Mine the campaign that ends soonest first</span>
+							<small data-i18n="page.ending_soonest_hint">Listed games are mined in order of their earliest-ending campaign, so time-limited rewards come first. List order breaks ties.</small>
 						</span>
 					</label>
 					<label class="toggle">
 						<input type="checkbox" id="priority-only">
 						<span class="toggle-track"></span>
 						<span class="toggle-label">
-							Only mine games on this list
-							<small>When off, other eligible games are mined after the listed ones run out.</small>
+							<span data-i18n="page.priority_only">Only mine games on this list</span>
+							<small data-i18n="page.priority_only_hint">When off, other eligible games are mined after the listed ones run out.</small>
 						</span>
 					</label>
 				</article>
 				<article class="panel">
 					<div class="panel-head">
-						<h2>Games with campaigns</h2>
-						<button class="btn-ghost small-btn" id="games-add-all" type="button">Add all</button>
+						<h2 data-i18n="page.games_with_campaigns">Games with campaigns</h2>
+						<button class="btn-ghost small-btn" id="games-add-all" type="button" data-i18n="page.add_all">Add all</button>
 					</div>
-					<p class="hint" id="available-hint">Games with a drops campaign Twitch shows to this account.</p>
+					<p class="hint" id="available-hint" data-i18n="page.available_hint">Games with a drops campaign Twitch shows to this account.</p>
 					<ul class="available-list" id="available"></ul>
 				</article>
 			</div>
@@ -141,20 +141,20 @@
 
 		<section id="tab-inventory" class="tab-panel" role="tabpanel" hidden>
 			<div class="toolbar">
-				<div class="chips" id="inv-status" role="group" aria-label="Status filter">
-					<button class="chip" data-status="all">All</button>
-					<button class="chip" data-status="active">Active</button>
-					<button class="chip" data-status="upcoming">Upcoming</button>
-					<button class="chip" data-status="mining">Still mining</button>
-					<button class="chip" data-status="finished">Finished</button>
+				<div class="chips" id="inv-status" role="group" aria-label="Status filter" data-i18n-aria-label="page.status_filter">
+					<button class="chip" data-status="all" data-i18n="page.filter_all">All</button>
+					<button class="chip" data-status="active" data-i18n="page.filter_active">Active</button>
+					<button class="chip" data-status="upcoming" data-i18n="page.filter_upcoming">Upcoming</button>
+					<button class="chip" data-status="mining" data-i18n="page.filter_mining">Still mining</button>
+					<button class="chip" data-status="finished" data-i18n="page.filter_finished">Finished</button>
 				</div>
 				<div class="toolbar-right">
-					<select id="inv-link" aria-label="Account link filter">
-						<option value="all">Any link status</option>
-						<option value="linked">Linked</option>
-						<option value="not_linked">Not linked</option>
+					<select id="inv-link" aria-label="Account link filter" data-i18n-aria-label="page.link_filter">
+						<option value="all" data-i18n="page.link_any">Any link status</option>
+						<option value="linked" data-i18n="page.link_linked">Linked</option>
+						<option value="not_linked" data-i18n="page.link_not_linked">Not linked</option>
 					</select>
-					<input id="inv-search" type="search" placeholder="Search games or campaigns" aria-label="Search">
+					<input id="inv-search" type="search" placeholder="Search games or campaigns" aria-label="Search" data-i18n-placeholder="page.inventory_search" data-i18n-aria-label="page.search">
 				</div>
 			</div>
 			<p class="muted small" id="inv-count"></p>
@@ -164,8 +164,8 @@
 		<section id="tab-history" class="tab-panel" role="tabpanel" hidden>
 			<article class="panel history-panel">
 				<div class="panel-head">
-					<h2>Claimed drops</h2>
-					<a class="btn btn-ghost small-btn" id="history-csv" href="/api/history.csv" download>Download CSV</a>
+					<h2 data-i18n="page.claimed_drops">Claimed drops</h2>
+					<a class="btn btn-ghost small-btn" id="history-csv" href="/api/history.csv" download data-i18n="page.download_csv">Download CSV</a>
 				</div>
 				<p class="hint" id="history-hint">Every drop TwitchMiner claims is kept here, newest first.</p>
 				<ul class="history-list" id="history"></ul>
@@ -174,30 +174,30 @@
 
 		<section id="tab-stats" class="tab-panel" role="tabpanel" hidden>
 			<div class="toolbar">
-				<div class="chips" id="stats-range" role="group" aria-label="Time range">
-					<button class="chip" data-days="7">7 days</button>
-					<button class="chip" data-days="30">30 days</button>
-					<button class="chip" data-days="0">All time</button>
+				<div class="chips" id="stats-range" role="group" aria-label="Time range" data-i18n-aria-label="page.time_range">
+					<button class="chip" data-days="7" data-i18n="page.range_7">7 days</button>
+					<button class="chip" data-days="30" data-i18n="page.range_30">30 days</button>
+					<button class="chip" data-days="0" data-i18n="page.range_all">All time</button>
 				</div>
 			</div>
 			<div class="stats-summary" id="stats-summary"></div>
 			<article class="panel stats-panel">
 				<div class="panel-head">
-					<h2>Watch time per day</h2>
+					<h2 data-i18n="page.per_day">Watch time per day</h2>
 				</div>
 				<div class="stats-chart" id="stats-days"></div>
 			</article>
 			<div class="stats-columns">
 				<article class="panel stats-panel">
 					<div class="panel-head">
-						<h2>Games</h2>
+						<h2 data-i18n="page.games">Games</h2>
 						<span class="small" id="stats-games-count"></span>
 					</div>
 					<ul class="stats-list" id="stats-games"></ul>
 				</article>
 				<article class="panel stats-panel">
 					<div class="panel-head">
-						<h2>Channels</h2>
+						<h2 data-i18n="page.channels">Channels</h2>
 						<span class="small" id="stats-channels-count"></span>
 					</div>
 					<ul class="stats-list" id="stats-channels"></ul>
@@ -209,240 +209,249 @@
 			<div class="settings-layout">
 				<div class="settings-col">
 					<article class="panel">
-						<h2>Mining rules</h2>
+						<h2 data-i18n="page.mining_rules">Mining rules</h2>
 						<div class="setting-group">
-							<h3 class="subhead">Reward types</h3>
-							<p class="hint">Only drops with these rewards are mined.</p>
+							<h3 class="subhead" data-i18n="page.reward_types">Reward types</h3>
+							<p class="hint" data-i18n="page.reward_types_hint">Only drops with these rewards are mined.</p>
 							<div class="check-grid check-grid-wide" id="benefits"></div>
 							<label class="toggle">
 								<input type="checkbox" id="allow-unlinked">
 								<span class="toggle-track"></span>
 								<span class="toggle-label">
-									Mine campaigns with no linked game account
-									<small class="warn">Twitch may not award these until you link the account.</small>
+									<span data-i18n="page.allow_unlinked">Mine campaigns with no linked game account</span>
+									<small class="warn" data-i18n="page.allow_unlinked_hint">Twitch may not award these until you link the account.</small>
 								</span>
 							</label>
 						</div>
 						<div class="setting-group">
-							<h3 class="subhead">Ignored drops</h3>
-							<p class="hint">One word or phrase per line. Matching drops, and drops that depend on them, are skipped.</p>
-							<textarea id="blacklist" rows="3" spellcheck="false" placeholder="e.g. Skin"></textarea>
-							<div class="row-end"><button type="button" id="blacklist-save">Save</button></div>
+							<h3 class="subhead" data-i18n="page.ignored_drops">Ignored drops</h3>
+							<p class="hint" data-i18n="page.ignored_hint">One word or phrase per line. Matching drops, and drops that depend on them, are skipped.</p>
+							<textarea id="blacklist" rows="3" spellcheck="false" placeholder="e.g. Skin" data-i18n-placeholder="page.ignored_placeholder"></textarea>
+							<div class="row-end"><button type="button" id="blacklist-save" data-i18n="common.save">Save</button></div>
 							<label class="toggle">
 								<input type="checkbox" id="skip-late">
 								<span class="toggle-track"></span>
 								<span class="toggle-label">
-									Skip drops that can't finish in time
-									<small>A drop that needs more watching than the time left before it ends is skipped. When off, it's still mined and marked "won't finish".</small>
+									<span data-i18n="page.skip_late">Skip drops that can't finish in time</span>
+									<small data-i18n="page.skip_late_hint">A drop that needs more watching than the time left before it ends is skipped. When off, it's still mined and marked "won't finish".</small>
 								</span>
 							</label>
 						</div>
 						<div class="setting-group">
-							<h3 class="subhead">Preferred channels</h3>
-							<p class="hint" id="preferred-hint">One channel name per line, most preferred first. When one is live and earns drops for a game, it's watched before other channels of that game. Game order still comes first.</p>
-							<textarea id="preferred" rows="3" spellcheck="false" autocapitalize="off" placeholder="e.g. dima_wallhacks&#10;dima_aimbots" aria-describedby="preferred-hint"></textarea>
+							<h3 class="subhead" data-i18n="page.preferred">Preferred channels</h3>
+							<p class="hint" id="preferred-hint" data-i18n="page.preferred_hint">One channel name per line, most preferred first. When one is live and earns drops for a game, it's watched before other channels of that game. Game order still comes first.</p>
+							<textarea id="preferred" rows="3" spellcheck="false" autocapitalize="off" placeholder="e.g. dima_wallhacks&#10;dima_aimbots" aria-describedby="preferred-hint" data-i18n-placeholder="page.preferred_placeholder"></textarea>
 							<div class="field-grid">
 								<label class="field">
-									<span>Check if they're live every</span>
+									<span data-i18n="page.preferred_check">Check if they're live every</span>
 									<span class="unit-input">
 										<input type="number" id="preferred-check" min="1" max="1440" step="1">
-										<span class="unit">min</span>
+										<span class="unit" data-i18n="common.min">min</span>
 									</span>
 								</label>
 							</div>
-							<div class="row-end"><button type="button" id="preferred-save">Save</button></div>
+							<div class="row-end"><button type="button" id="preferred-save" data-i18n="common.save">Save</button></div>
 						</div>
 						<div class="setting-group">
-							<h3 class="subhead">Blocked channels</h3>
-							<p class="hint" id="blocked-hint">One channel name per line. These channels are never watched, even when they're the only ones live for a campaign.</p>
-							<textarea id="blocked" rows="3" spellcheck="false" autocapitalize="off" placeholder="e.g. some_streamer" aria-describedby="blocked-hint"></textarea>
-							<div class="row-end"><button type="button" id="blocked-save">Save</button></div>
+							<h3 class="subhead" data-i18n="page.blocked">Blocked channels</h3>
+							<p class="hint" id="blocked-hint" data-i18n="page.blocked_hint">One channel name per line. These channels are never watched, even when they're the only ones live for a campaign.</p>
+							<textarea id="blocked" rows="3" spellcheck="false" autocapitalize="off" placeholder="e.g. some_streamer" aria-describedby="blocked-hint" data-i18n-placeholder="page.blocked_placeholder"></textarea>
+							<div class="row-end"><button type="button" id="blocked-save" data-i18n="common.save">Save</button></div>
 						</div>
 						<div class="setting-group">
-							<h3 class="subhead">Mining hours</h3>
+							<h3 class="subhead" data-i18n="page.mining_hours">Mining hours</h3>
 							<label class="toggle toggle-first">
 								<input type="checkbox" id="hours-enabled">
 								<span class="toggle-track"></span>
 								<span class="toggle-label">
-									Only mine during these hours
-									<small id="hours-hint">Outside them nothing is watched, but finished drops are still claimed. An end before the start runs past midnight.</small>
+									<span data-i18n="page.hours_enabled">Only mine during these hours</span>
+									<small id="hours-hint" data-i18n="page.hours_hint">Outside them nothing is watched, but finished drops are still claimed. An end before the start runs past midnight.</small>
 								</span>
 							</label>
 							<div class="field-grid hours-grid">
 								<label class="field">
-									<span>From</span>
+									<span data-i18n="page.hours_from">From</span>
 									<input type="time" id="hours-start" required>
 								</label>
 								<label class="field">
-									<span>Until</span>
+									<span data-i18n="page.hours_until">Until</span>
 									<input type="time" id="hours-end" required>
 								</label>
 							</div>
-							<div class="row-end"><button type="button" id="hours-save">Save</button></div>
+							<div class="row-end"><button type="button" id="hours-save" data-i18n="common.save">Save</button></div>
 						</div>
 					</article>
 
 					<article class="panel">
-						<h2>Checks &amp; connection</h2>
+						<h2 data-i18n="page.checks_connection">Checks &amp; connection</h2>
 						<div class="setting-group">
-							<h3 class="subhead">Campaign checks</h3>
-							<p class="hint" id="checks-hint">Twitch hides its campaign list from this login, so new campaigns are found on live channels. While a listed game has nothing to mine, that search uses the second, shorter interval.</p>
+							<h3 class="subhead" data-i18n="page.campaign_checks">Campaign checks</h3>
+							<p class="hint" id="checks-hint" data-i18n="page.checks_hint">Twitch hides its campaign list from this login, so new campaigns are found on live channels. While a listed game has nothing to mine, that search uses the second, shorter interval.</p>
 							<div class="field-grid">
 								<label class="field">
-									<span>Reload inventory every</span>
+									<span data-i18n="page.reload_every">Reload inventory every</span>
 									<span class="unit-input">
 										<input type="number" id="refresh" min="5" max="1440" step="1">
-										<span class="unit">min</span>
+										<span class="unit" data-i18n="common.min">min</span>
 									</span>
 								</label>
 								<label class="field">
-									<span>Look for new campaigns every</span>
+									<span data-i18n="page.look_every">Look for new campaigns every</span>
 									<span class="unit-input">
 										<input type="number" id="campaign-check" min="1" max="1440" step="1" aria-describedby="checks-hint">
-										<span class="unit">min</span>
+										<span class="unit" data-i18n="common.min">min</span>
 									</span>
 								</label>
 							</div>
 						</div>
 						<div class="setting-group">
-							<h3 class="subhead">Inventory</h3>
-							<p class="hint" id="expired-hint">Ended campaigns leave the Inventory tab after this long. 0 hides them as soon as they end.</p>
+							<h3 class="subhead" data-i18n="page.inventory">Inventory</h3>
+							<p class="hint" id="expired-hint" data-i18n="page.expired_hint">Ended campaigns leave the Inventory tab after this long. 0 hides them as soon as they end.</p>
 							<div class="field-grid">
 								<label class="field">
-									<span>Hide ended campaigns after</span>
+									<span data-i18n="page.hide_expired">Hide ended campaigns after</span>
 									<span class="unit-input">
 										<input type="number" id="hide-expired" min="0" max="2160" step="1" aria-describedby="expired-hint">
-										<span class="unit">h</span>
+										<span class="unit" data-i18n="common.hours_unit">h</span>
 									</span>
 								</label>
 							</div>
 						</div>
 						<div class="setting-group">
-							<h3 class="subhead">Updates</h3>
+							<h3 class="subhead" data-i18n="page.updates">Updates</h3>
 							<label class="toggle toggle-first">
 								<input type="checkbox" id="check-updates">
 								<span class="toggle-track"></span>
 								<span class="toggle-label">
-									Check for new versions
-									<small>Asks GitHub for the latest release twice a day and shows a notice when there's a newer one. Nothing about you or your account is sent.</small>
+									<span data-i18n="page.check_updates">Check for new versions</span>
+									<small data-i18n="page.check_updates_hint">Asks GitHub for the latest release twice a day and shows a notice when there's a newer one. Nothing about you or your account is sent.</small>
 								</span>
 							</label>
 						</div>
 						<div class="setting-group">
-							<h3 class="subhead">Network</h3>
+							<h3 class="subhead" data-i18n="page.network">Network</h3>
 							<div class="field-grid">
 								<label class="field">
-									<span>Connection quality</span>
+									<span data-i18n="page.quality">Connection quality</span>
 									<select id="quality">
-										<option value="1">1 – fast connection</option>
+										<option value="1" data-i18n="page.quality_fast">1 – fast connection</option>
 										<option value="2">2</option>
 										<option value="3">3</option>
 										<option value="4">4</option>
 										<option value="5">5</option>
-										<option value="6">6 – very slow connection</option>
+										<option value="6" data-i18n="page.quality_slow">6 – very slow connection</option>
 									</select>
 								</label>
 								<label class="field">
-									<span>Proxy (optional)</span>
+									<span data-i18n="page.proxy">Proxy (optional)</span>
 									<input type="text" id="proxy" placeholder="http:// or socks5://host:port" spellcheck="false">
 								</label>
 							</div>
 						</div>
 						<div class="row-end">
-							<button type="button" id="connection-save">Save</button>
+							<button type="button" id="connection-save" data-i18n="common.save">Save</button>
 						</div>
 					</article>
 				</div>
 
 				<div class="settings-col">
 					<article class="panel">
-						<h2>Alerts</h2>
+						<h2 data-i18n="page.alerts">Alerts</h2>
 						<p class="hint" id="alerts-hint">Choose what to hear about, then connect Telegram, Discord, a webhook or several.</p>
-						<h3 class="subhead">Send me alerts for</h3>
+						<h3 class="subhead" data-i18n="page.alerts_for">Send me alerts for</h3>
 						<div class="check-grid check-grid-wide" id="alert-events"></div>
 
 						<div class="subcard">
 							<h3 class="subhead">Telegram <span class="tag" id="telegram-state"></span></h3>
-							<p class="hint">Create a bot with @BotFather, paste its token and save. Then send the bot any message: it replies with your chat ID. For a channel, add the bot and use @channelname.</p>
+							<p class="hint" data-i18n="page.telegram_hint">Create a bot with @BotFather, paste its token and save. Then send the bot any message: it replies with your chat ID. For a channel, add the bot and use @channelname.</p>
 							<div class="field-grid">
 								<label class="field">
-									<span>Bot token</span>
+									<span data-i18n="page.bot_token">Bot token</span>
 									<input type="password" id="telegram-token" autocomplete="off" spellcheck="false">
 								</label>
 								<label class="field">
-									<span>Chat ID</span>
-									<input type="text" id="telegram-chat" autocomplete="off" spellcheck="false" placeholder="123456789 or @channel">
+									<span data-i18n="page.chat_id">Chat ID</span>
+									<input type="text" id="telegram-chat" autocomplete="off" spellcheck="false" placeholder="123456789 or @channel" data-i18n-placeholder="page.chat_placeholder">
 								</label>
 							</div>
 							<div class="chat-finder" id="telegram-chats" aria-live="polite" hidden></div>
 							<div class="button-row alert-actions">
-								<button type="button" id="telegram-save">Save</button>
-								<button type="button" class="btn-ghost" id="telegram-test">Send test</button>
-								<button type="button" class="btn-ghost" id="telegram-clear">Remove</button>
+								<button type="button" id="telegram-save" data-i18n="common.save">Save</button>
+								<button type="button" class="btn-ghost" id="telegram-test" data-i18n="common.send_test">Send test</button>
+								<button type="button" class="btn-ghost" id="telegram-clear" data-i18n="common.remove">Remove</button>
 							</div>
 						</div>
 
 						<div class="subcard">
 							<h3 class="subhead">Discord <span class="tag" id="discord-state"></span></h3>
-							<p class="hint">Server Settings → Integrations → Webhooks → New Webhook, then copy its URL.</p>
+							<p class="hint" data-i18n="page.discord_hint">Server Settings → Integrations → Webhooks → New Webhook, then copy its URL.</p>
 							<label class="field">
-								<span>Webhook URL</span>
+								<span data-i18n="page.webhook_url">Webhook URL</span>
 								<input type="password" id="discord-webhook" autocomplete="off" spellcheck="false">
 							</label>
 							<div class="button-row alert-actions">
-								<button type="button" id="discord-save">Save</button>
-								<button type="button" class="btn-ghost" id="discord-test">Send test</button>
-								<button type="button" class="btn-ghost" id="discord-clear">Remove</button>
+								<button type="button" id="discord-save" data-i18n="common.save">Save</button>
+								<button type="button" class="btn-ghost" id="discord-test" data-i18n="common.send_test">Send test</button>
+								<button type="button" class="btn-ghost" id="discord-clear" data-i18n="common.remove">Remove</button>
 							</div>
 						</div>
 
 						<div class="subcard">
-							<h3 class="subhead">Webhook <span class="tag" id="webhook-state"></span></h3>
-							<p class="hint">Any address that accepts a POST, such as Home Assistant, n8n, ntfy or Gotify. JSON sends the event and message as an object; plain text sends the message with its title in a Title header, which ntfy shows.</p>
+							<h3 class="subhead"><span data-i18n="page.webhook">Webhook</span> <span class="tag" id="webhook-state"></span></h3>
+							<p class="hint" data-i18n="page.webhook_hint">Any address that accepts a POST, such as Home Assistant, n8n, ntfy or Gotify. JSON sends the event and message as an object; plain text sends the message with its title in a Title header, which ntfy shows.</p>
 							<div class="field-grid">
 								<label class="field">
-									<span>Webhook URL</span>
+									<span data-i18n="page.webhook_url">Webhook URL</span>
 									<input type="password" id="webhook-url" autocomplete="off" spellcheck="false">
 								</label>
 								<label class="field">
-									<span>Format</span>
+									<span data-i18n="page.format">Format</span>
 									<select id="webhook-format">
 										<option value="json">JSON</option>
-										<option value="text">Plain text</option>
+										<option value="text" data-i18n="page.plain_text">Plain text</option>
 									</select>
 								</label>
 							</div>
 							<div class="button-row alert-actions">
-								<button type="button" id="webhook-save">Save</button>
-								<button type="button" class="btn-ghost" id="webhook-test">Send test</button>
-								<button type="button" class="btn-ghost" id="webhook-clear">Remove</button>
+								<button type="button" id="webhook-save" data-i18n="common.save">Save</button>
+								<button type="button" class="btn-ghost" id="webhook-test" data-i18n="common.send_test">Send test</button>
+								<button type="button" class="btn-ghost" id="webhook-clear" data-i18n="common.remove">Remove</button>
 							</div>
 						</div>
 					</article>
 
 					<article class="panel">
-						<h2>Dashboard password <span class="tag" id="password-state"></span></h2>
+						<h2><span data-i18n="page.dashboard_password">Dashboard password</span> <span class="tag" id="password-state"></span></h2>
 						<p class="hint" id="password-hint">Anyone who can open this dashboard can control the miner. Set a password to make them sign in first.</p>
 						<label class="field" id="password-field">
 							<span id="password-label">New password</span>
-							<input type="password" id="dashboard-password" autocomplete="new-password" spellcheck="false" minlength="8" placeholder="At least 8 characters">
+							<input type="password" id="dashboard-password" autocomplete="new-password" spellcheck="false" minlength="8" placeholder="At least 8 characters" data-i18n-placeholder="page.password_placeholder">
 						</label>
 						<div class="button-row alert-actions">
 							<button type="button" id="password-save">Set password</button>
-							<button type="button" class="btn-ghost" id="password-clear">Remove</button>
-							<button type="button" class="btn-ghost" id="signout">Sign out</button>
+							<button type="button" class="btn-ghost" id="password-clear" data-i18n="common.remove">Remove</button>
+							<button type="button" class="btn-ghost" id="signout" data-i18n="page.sign_out">Sign out</button>
 						</div>
+					</article>
+
+					<article class="panel">
+						<h2 data-i18n="page.language">Language</h2>
+						<p class="hint" id="language-hint" data-i18n="page.language_hint">Used by the dashboard, and by the console and alerts when a language is chosen. Automatic follows the browser; the console and alerts then stay in English.</p>
+						<label class="field">
+							<span class="sr-only" data-i18n="page.language">Language</span>
+							<select id="language" aria-describedby="language-hint"></select>
+						</label>
 					</article>
 
 					<article class="panel account-panel">
 						<div>
-							<h2>Account</h2>
+							<h2 data-i18n="page.account">Account</h2>
 							<p id="account-detail" class="hint"></p>
 							<p class="muted small" id="version"></p>
 						</div>
 						<div class="button-row">
-							<button type="button" class="btn-ghost" id="reload">Reload inventory</button>
-							<button type="button" class="btn-danger" id="logout">Log out</button>
+							<button type="button" class="btn-ghost" id="reload" data-i18n="page.reload_inventory">Reload inventory</button>
+							<button type="button" class="btn-danger" id="logout" data-i18n="page.log_out">Log out</button>
 						</div>
 					</article>
 				</div>
@@ -451,6 +460,7 @@
 	</main>
 
 	<div class="toasts" id="toasts" aria-live="polite"></div>
+	<script src="/static/i18n.js"></script>
 	<script src="/static/app.js"></script>
 </body>
 </html>

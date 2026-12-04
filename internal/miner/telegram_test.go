@@ -47,7 +47,7 @@ func TestFoundChatsNewestFirstAndCapped(t *testing.T) {
 }
 
 func TestChatIDReplyCarriesTheID(t *testing.T) {
-	msg := chatIDReply(notify.TelegramChat{ID: "-1001234"})
+	msg := chatIDReply("en", notify.TelegramChat{ID: "-1001234"})
 	if !strings.Contains(msg.Title, "-1001234") || !strings.Contains(strings.Join(msg.Lines, " "), "Settings") {
 		t.Fatalf("reply should give the ID and where to paste it: %+v", msg)
 	}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/AndreyKarm/TwitchMiner/internal/config"
+	"github.com/AndreyKarm/TwitchMiner/internal/i18n"
 	"github.com/AndreyKarm/TwitchMiner/internal/miner"
 )
 
@@ -82,6 +83,8 @@ func NewServer(hub *Hub, m *miner.Miner, settings *config.Store, opts Options) *
 	}))
 	s.mux.HandleFunc("GET /api/history.csv", s.historyCSV)
 	s.mux.Handle("GET /static/", http.StripPrefix("/static/", noCache(http.FileServerFS(static))))
+	// The translations live in internal/i18n, shared with the server.
+	s.mux.HandleFunc("GET /static/i18n/{file}", catalog)
 	// 503 when the miner has stopped working, so container health reflects
 	// the miner and not just this web server.
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +130,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				panic(rec)
 			}
 			s.miner.Recovered("dashboard request "+r.URL.Path, rec)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal error, details are in the log"})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": s.tr("server.error.internal")})
 		}
 	}()
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -143,13 +146,37 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !openPath(r.URL.Path) && !s.gate.allowed(r) && !s.metricsTokenOK(r) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in to the dashboard first"})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": s.tr("server.error.sign_in_first")})
 		} else {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 		}
 		return
 	}
 	s.mux.ServeHTTP(w, r)
+}
+
+// language is the chosen language for messages, English when the
+// dashboard follows the browser.
+func (s *Server) language() string {
+	if l := s.settings.Get().Language; l != "" {
+		return l
+	}
+	return i18n.Fallback
+}
+
+func (s *Server) tr(key string, args ...any) string { return i18n.T(s.language(), key, args...) }
+
+// catalog serves a translation catalog, such as /static/i18n/uk.json.
+func catalog(w http.ResponseWriter, r *http.Request) {
+	code, ok := strings.CutSuffix(r.PathValue("file"), ".json")
+	data, known := i18n.Catalog(code)
+	if !ok || !known {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write(data)
 }
 
 // hostName strips the port from a Host header.
@@ -169,7 +196,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.gate.login(w, r, req.Password); err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "That password isn't right."})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": s.tr("server.error.wrong_password")})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -236,7 +263,7 @@ func (s *Server) patchSettings(w http.ResponseWriter, r *http.Request) {
 	before := s.settings.PasswordHash()
 	next, err := s.settings.Patch(body)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "settings": next.Public()})
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": i18n.Text(s.language(), err), "settings": next.Public()})
 		return
 	}
 	// Setting a password signs out every other browser; keep this one in.
@@ -286,7 +313,7 @@ func (s *Server) testAlert(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	if err := s.miner.TestAlert(ctx, req.Target); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": i18n.Text(s.language(), err)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -301,7 +328,7 @@ func (s *Server) selectChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.miner.SelectChannel(req.ID) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "that channel is no longer tracked"})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": s.tr("server.error.channel_gone")})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

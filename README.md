@@ -131,8 +131,11 @@ offered by its channels, so it won't be found again.
 - **Settings** chooses which reward types count, ignores drops by name, picks
   preferred and blocked channels, sets how
   often to reload the inventory and look for new campaigns, how long ended campaigns
-  stay in Inventory, sets campaign alerts, sets a proxy, and sets a dashboard
-  password.
+  stay in Inventory, sets campaign alerts, sets a proxy, sets a dashboard
+  password, and picks the language.
+  - **Language**: the dashboard comes in English, German, Spanish, French, Polish
+    and Ukrainian. **Automatic** follows the browser's language and leaves the
+    console and alerts in English. Picking a language translates those too.
   - **Preferred channels** lists streamers to watch first, one per line, most
     preferred first; a name, `@name` or channel URL all work. When one is live and
     earns drops for a game, it's watched ahead of that game's other channels. Game
@@ -361,8 +364,12 @@ The code is laid out as follows:
   selection and watching.
 - `internal/web` has the dashboard server, which pushes live state over
   Server-Sent Events, and the plain HTML, CSS and JavaScript frontend in `static/`.
-- `internal/notify` sends Telegram and Discord alerts, and reads the Telegram bot's
-  messages to find a chat ID.
+- `internal/notify` sends Telegram, Discord and webhook alerts, and reads the
+  Telegram bot's messages to find a chat ID.
+- `internal/i18n` holds the translations in `locales/<code>.json`, shared by the
+  server and the dashboard. English is the reference: text missing from another
+  language falls back to it, and the tests check every catalog has the same keys
+  and placeholders as English.
 
 The frontend uses no framework or build step. `static/app.css` is the shared base
 style, and `static/dashboard.css` builds on its color tokens.
@@ -387,4 +394,4 @@ The [release workflow](.github/workflows/release.yml) then:
 ## Not ported yet
 
 These Python features aren't in the Go version yet: desktop notifications (claims
-are alerted through Telegram or Discord), diagnostics dumps, and translations.
+are alerted through Telegram, Discord or a webhook) and diagnostics dumps.
