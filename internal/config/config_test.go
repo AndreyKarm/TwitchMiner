@@ -280,6 +280,43 @@ func TestLoadStoreRepairsBadHours(t *testing.T) {
 	}
 }
 
+func TestPreferredChannelsNormalized(t *testing.T) {
+	st, err := LoadStore(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Get().PreferredCheckMinutes != 30 {
+		t.Fatalf("default preferred check = %d, want 30", st.Get().PreferredCheckMinutes)
+	}
+	s, err := st.Patch([]byte(`{"preferred_channels":[" Cooldee__ ","@cooldee__","https://www.twitch.tv/Other_One/videos",""],"preferred_check_minutes":0}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"cooldee__", "other_one"}; !slices.Equal(s.PreferredChannels, want) {
+		t.Fatalf("preferred = %v, want %v", s.PreferredChannels, want)
+	}
+	if s.PreferredCheckMinutes != 1 {
+		t.Fatalf("preferred check should clamp to 1, got %d", s.PreferredCheckMinutes)
+	}
+	if _, err := st.Patch([]byte(`{"preferred_channels":["not a name"]}`)); err == nil {
+		t.Fatal("a name with spaces should be rejected")
+	}
+}
+
+func TestLoadStoreRepairsBadPreferredChannels(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"preferred_channels":["bad name!"],"proxy":"http://host:8080"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := LoadStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := st.Get(); len(s.PreferredChannels) != 0 || s.Proxy == "" {
+		t.Fatalf("bad preferred channels should be dropped and nothing else: %+v", s)
+	}
+}
+
 func TestLoadStoreFillsMissingBenefits(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.WriteFile(path, []byte(`{"mining_benefits":{"BADGE":false,"BOGUS":true}}`), 0o600); err != nil {

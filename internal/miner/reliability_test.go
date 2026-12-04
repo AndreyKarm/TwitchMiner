@@ -24,8 +24,9 @@ func TestOnlyMiningSettingsRestartMining(t *testing.T) {
 	same.RefreshIntervalMinutes = 60
 	same.CampaignCheckMinutes = 15
 	same.HideExpiredAfterHours = 1
+	same.PreferredCheckMinutes = 5
 	if !p.sameMining(newPolicy(same)) {
-		t.Error("alert, proxy, reload-interval and inventory display changes must not restart mining")
+		t.Error("alert, proxy, check-interval and inventory display changes must not restart mining")
 	}
 
 	for name, change := range map[string]func(*config.Settings){
@@ -35,6 +36,7 @@ func TestOnlyMiningSettingsRestartMining(t *testing.T) {
 		"benefits": func(s *config.Settings) { s.MiningBenefits["BADGE"] = false },
 		"ignore":   func(s *config.Settings) { s.DropNameBlacklist = []string{"skin"} },
 		"unlinked": func(s *config.Settings) { s.AllowUnlinkedCampaigns = true },
+		"channels": func(s *config.Settings) { s.PreferredChannels = []string{"cooldee__"} },
 	} {
 		s := base.Clone()
 		change(&s)

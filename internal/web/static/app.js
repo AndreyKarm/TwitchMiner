@@ -728,6 +728,8 @@ function renderSettings(force = false) {
 		}
 	};
 	setField('#blacklist', s.drop_name_blacklist.join('\n'));
+	setField('#preferred', (s.preferred_channels ?? []).join('\n'));
+	setField('#preferred-check', s.preferred_check_minutes);
 	setField('#refresh', s.minimum_refresh_interval_minutes);
 	setField('#campaign-check', s.campaign_check_minutes);
 	setField('#hide-expired', s.hide_expired_after_hours);
@@ -774,7 +776,7 @@ function renderSettings(force = false) {
 	$('#discord-clear').disabled = !s.discord_configured;
 }
 
-for (const sel of ['#blacklist', '#refresh', '#campaign-check', '#quality', '#proxy', '#telegram-chat', '#hours-start', '#hours-end']) {
+for (const sel of ['#blacklist', '#preferred', '#preferred-check', '#refresh', '#campaign-check', '#quality', '#proxy', '#telegram-chat', '#hours-start', '#hours-end']) {
 	$(sel).addEventListener('input', (e) => { e.target.dataset.dirty = '1'; });
 }
 
@@ -974,6 +976,17 @@ $('#skip-late').addEventListener('change', (e) => saveSettings({ skip_unfinishab
 $('#blacklist-save').addEventListener('click', () => {
 	const lines = $('#blacklist').value.split('\n');
 	saveSettings({ drop_name_blacklist: lines }, 'Ignored drops saved');
+});
+
+$('#preferred-save').addEventListener('click', () => {
+	const check = Number($('#preferred-check').value);
+	if (!Number.isInteger(check) || check < 1 || check > 1440) {
+		return toast('The live check interval must be a whole number of minutes between 1 and 1440.', true);
+	}
+	saveSettings({
+		preferred_channels: $('#preferred').value.split('\n'),
+		preferred_check_minutes: check,
+	}, 'Preferred channels saved');
 });
 
 $('#connection-save').addEventListener('click', () => {

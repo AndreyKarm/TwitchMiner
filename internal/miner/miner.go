@@ -4,6 +4,7 @@
 package miner
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -55,6 +56,11 @@ type policy struct {
 	skipLate       bool
 	refreshMinutes int
 	checkMinutes   int
+	// preferred holds the preferred channel logins, most preferred first.
+	preferred []string
+	// preferredEvery is how often preferred channels are checked for going
+	// live.
+	preferredEvery time.Duration
 	// expiredShownFor is how long an ended campaign stays on the dashboard.
 	expiredShownFor time.Duration
 }
@@ -71,11 +77,14 @@ func newPolicy(s config.Settings) policy {
 		skipLate:        s.SkipUnfinishableDrops,
 		refreshMinutes:  s.RefreshIntervalMinutes,
 		checkMinutes:    s.CampaignCheckMinutes,
+		preferred:       s.PreferredChannels,
+		preferredEvery:  time.Duration(s.PreferredCheckMinutes) * time.Minute,
 		expiredShownFor: time.Duration(s.HideExpiredAfterHours) * time.Hour,
 	}
 }
 
-// sameMining reports whether p and o pick the same games and drops, so a
+// sameMining reports whether p and o pick the same games, drops and
+// channels, so a
 // settings save that only touches alerts or connection details doesn't
 // restart mining.
 func (p policy) sameMining(o policy) bool {
@@ -85,7 +94,8 @@ func (p policy) sameMining(o policy) bool {
 		maps.Equal(p.benefits, o.benefits) &&
 		p.keywordKey == o.keywordKey &&
 		p.allowUnlinked == o.allowUnlinked &&
-		p.skipLate == o.skipLate
+		p.skipLate == o.skipLate &&
+		slices.Equal(p.preferred, o.preferred)
 }
 
 // gamesAdded reports whether next lists a game that prev doesn't.
@@ -124,6 +134,8 @@ type Miner struct {
 	stateCh      chan struct{}
 	watchCh      chan struct{}
 	watchRestart chan struct{}
+	// preferredReset restarts the wait for the next preferred channel check.
+	preferredReset chan struct{}
 
 	printMu     sync.Mutex
 	lastPrinted string
@@ -171,6 +183,7 @@ type Miner struct {
 	manualGame         *Game
 	bansNoted          map[string]time.Time // channel ID to the ban end already reported
 	lateWarned         map[string]bool      // drops already reported as unable to finish
+	preferredNoted     map[string]string    // preferred channel ID to the broadcast that triggered a reload
 	triggers           []time.Time
 	progress           *progressState
 	dirty              dirtyFlags
@@ -185,26 +198,27 @@ type Miner struct {
 func New(settings *config.Store, h *twitch.HTTP, auth *twitch.Auth, ui UI, dataDir string) *Miner {
 	initial := settings.Get()
 	m := &Miner{
-		netQuality:   initial.ConnectionQuality,
-		netProxy:     initial.Proxy,
-		settings:     settings,
-		http:         h,
-		auth:         auth,
-		gql:          twitch.NewGQL(h, auth),
-		ui:           ui,
-		seen:         loadSeenCampaigns(filepath.Join(dataDir, "seen-campaigns.json")),
-		icons:        loadGameIcons(filepath.Join(dataDir, "game-icons.json")),
-		history:      loadClaimHistory(filepath.Join(dataDir, "claimed-drops.jsonl")),
-		stateCh:      make(chan struct{}, 1),
-		watchCh:      make(chan struct{}, 1),
-		watchRestart: make(chan struct{}, 1),
-		policy:       newPolicy(initial),
-		hours:        initial.MiningHours(),
-		campaigns:    map[string]*Campaign{},
-		drops:        map[string]*Drop{},
-		channels:     map[string]*Channel{},
-		dirty:        dirtyAll,
-		sctx:         context.Background(),
+		netQuality:     initial.ConnectionQuality,
+		netProxy:       initial.Proxy,
+		settings:       settings,
+		http:           h,
+		auth:           auth,
+		gql:            twitch.NewGQL(h, auth),
+		ui:             ui,
+		seen:           loadSeenCampaigns(filepath.Join(dataDir, "seen-campaigns.json")),
+		icons:          loadGameIcons(filepath.Join(dataDir, "game-icons.json")),
+		history:        loadClaimHistory(filepath.Join(dataDir, "claimed-drops.jsonl")),
+		stateCh:        make(chan struct{}, 1),
+		watchCh:        make(chan struct{}, 1),
+		watchRestart:   make(chan struct{}, 1),
+		preferredReset: make(chan struct{}, 1),
+		policy:         newPolicy(initial),
+		hours:          initial.MiningHours(),
+		campaigns:      map[string]*Campaign{},
+		drops:          map[string]*Drop{},
+		channels:       map[string]*Channel{},
+		dirty:          dirtyAll,
+		sctx:           context.Background(),
 
 		outdatedAlerted: map[string]bool{},
 	}
@@ -310,6 +324,10 @@ func (m *Miner) runSession(ctx context.Context) {
 		defer m.recoverPanic("sleep detection")
 		m.watchForResume(sctx)
 	})
+	wg.Go(func() {
+		defer m.recoverPanic("preferred channel check")
+		m.preferredLoop(sctx)
+	})
 	m.RequestInventoryRefresh()
 	m.sessionTask("state loop", cancel, func() { m.stateLoop(sctx) })
 
@@ -403,7 +421,8 @@ func (m *Miner) SettingsChanged(s config.Settings) {
 	// only found by searching its channels, so search now rather than at the
 	// next periodic reload.
 	added := gamesAdded(old.games, next.games)
-	if m.catalogHidden && added {
+	// The same goes for campaigns a newly preferred channel carries.
+	if m.catalogHidden && (added || gamesAdded(old.preferred, next.preferred)) {
 		m.inventoryPending = true
 		signal(m.stateCh)
 	}
@@ -421,6 +440,9 @@ func (m *Miner) SettingsChanged(s config.Settings) {
 	}
 	if refreshChanged && loaded {
 		m.restartMaintenance(sctx)
+	}
+	if next.preferredEvery != old.preferredEvery {
+		signal(m.preferredReset)
 	}
 	m.syncChatFinder(s)
 	m.ui.Publish("settings", s.Public())
@@ -836,8 +858,9 @@ func (m *Miner) unsubscribeLocked(chs []*Channel) {
 	}
 }
 
-// fetchChannels gathers ACL channels of wanted campaigns plus live
-// directory channels for wanted games without an ACL.
+// fetchChannels gathers ACL channels of wanted campaigns, live directory
+// channels for wanted games without an ACL, and live preferred channels
+// streaming a wanted game.
 func (m *Miner) fetchChannels(ctx context.Context) {
 	m.setStatus("Gathering channels...")
 	nextHour := time.Now().Add(time.Hour)
@@ -884,9 +907,11 @@ func (m *Miner) fetchChannels(ctx context.Context) {
 		}
 		directory = append(directory, chs...)
 	}
+	// Preferred channels may be too small to make the directory's top streams.
+	preferred := m.livePreferred(ctx, func(ch *Channel) bool { return m.wantedIndexLocked(ch.Game()) >= 0 })
 	var added []*Channel
 	addedSeen := map[string]bool{}
-	for _, ch := range append(aclNew, directory...) {
+	for _, ch := range slices.Concat(aclNew, directory, preferred) {
 		if known[ch.ID] == nil && !addedSeen[ch.ID] {
 			addedSeen[ch.ID] = true
 			added = append(added, ch)
@@ -1103,7 +1128,7 @@ func (m *Miner) miningPriorityLocked(ch *Channel) (group, rank int) {
 }
 
 func (m *Miner) isListedGame(g *Game) bool {
-	return slices.ContainsFunc(m.policy.games, func(name string) bool { return strings.EqualFold(name, g.Name) })
+	return g != nil && slices.ContainsFunc(m.policy.games, func(name string) bool { return strings.EqualFold(name, g.Name) })
 }
 
 func (m *Miner) comparePriorityLocked(a, b *Channel) int {
@@ -1112,13 +1137,19 @@ func (m *Miner) comparePriorityLocked(a, b *Channel) int {
 	if ag != bg {
 		return ag - bg
 	}
-	switch {
-	case ar < br:
-		return -1
-	case ar > br:
-		return 1
+	if c := cmp.Compare(ar, br); c != 0 {
+		return c
 	}
-	return 0
+	return cmp.Compare(m.preferredRankLocked(a), m.preferredRankLocked(b))
+}
+
+// preferredRankLocked is ch's position in the preferred channels, or
+// math.MaxInt when it isn't one.
+func (m *Miner) preferredRankLocked(ch *Channel) int {
+	if i := slices.IndexFunc(m.policy.preferred, func(login string) bool { return strings.EqualFold(login, ch.Login) }); i >= 0 {
+		return i
+	}
+	return math.MaxInt
 }
 
 // shouldSwitchLocked reports whether ch beats the channel being watched.

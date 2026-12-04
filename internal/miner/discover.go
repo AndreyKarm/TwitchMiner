@@ -24,6 +24,7 @@ func (m *Miner) discoverCampaigns(ctx context.Context, skip map[string]any) (map
 	m.mu.Unlock()
 
 	found := map[string]map[string]any{}
+	asked := map[string]bool{}
 	for _, name := range games {
 		chs, err := m.discoveryChannels(ctx, &Game{Name: name, Slug: slugify(name)})
 		if err != nil {
@@ -33,28 +34,15 @@ func (m *Miner) discoverCampaigns(ctx context.Context, skip map[string]any) (map
 			slog.Warn("looking up live channels failed", "game", name, "err", err)
 			continue
 		}
-		for batch := range slices.Chunk(chs, 20) {
-			ops := make([]any, len(batch))
-			for i, ch := range batch {
-				ops[i] = config.ChannelCampaigns(ch.ID)
-			}
-			resps, err := m.gql.Do(ctx, ops...)
-			if err != nil {
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
-				}
-				slog.Warn("asking channels for their campaigns failed", "game", name, "err", err)
-				continue
-			}
-			for i, r := range resps {
-				for _, raw := range asList(twitch.Dig(r, "data", "channel", "viewerDropCampaigns")) {
-					c, _ := raw.(map[string]any)
-					if id, _ := c["id"].(string); id != "" && skip[id] == nil {
-						addDiscovered(found, c, batch[i])
-					}
-				}
-			}
+		if err := m.askCampaigns(ctx, chs, asked, skip, found); err != nil {
+			return nil, err
 		}
+	}
+	// A preferred channel may be too small to make the top streams, and a
+	// discovered campaign is only earned on the channels found carrying it.
+	preferred := m.livePreferred(ctx, func(ch *Channel) bool { return m.isListedGame(ch.Game()) })
+	if err := m.askCampaigns(ctx, preferred, asked, skip, found); err != nil {
+		return nil, err
 	}
 
 	out := make(map[string]any, len(found))
@@ -62,6 +50,38 @@ func (m *Miner) discoverCampaigns(ctx context.Context, skip map[string]any) (map
 		out[id] = c
 	}
 	return out, nil
+}
+
+// askCampaigns asks each channel not yet in asked which campaigns it offers,
+// adding those not in skip to found. Only a cancelled ctx is an error.
+func (m *Miner) askCampaigns(ctx context.Context, chs []*Channel, asked map[string]bool, skip map[string]any, found map[string]map[string]any) error {
+	chs = slices.DeleteFunc(slices.Clone(chs), func(ch *Channel) bool { return asked[ch.ID] })
+	for _, ch := range chs {
+		asked[ch.ID] = true
+	}
+	for batch := range slices.Chunk(chs, 20) {
+		ops := make([]any, len(batch))
+		for i, ch := range batch {
+			ops[i] = config.ChannelCampaigns(ch.ID)
+		}
+		resps, err := m.gql.Do(ctx, ops...)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			slog.Warn("asking channels for their campaigns failed", "err", err)
+			continue
+		}
+		for i, r := range resps {
+			for _, raw := range asList(twitch.Dig(r, "data", "channel", "viewerDropCampaigns")) {
+				c, _ := raw.(map[string]any)
+				if id, _ := c["id"].(string); id != "" && skip[id] == nil {
+					addDiscovered(found, c, batch[i])
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // discoveryChannels lists the live channels worth asking about campaigns:

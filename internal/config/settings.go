@@ -53,6 +53,12 @@ type Settings struct {
 	// CampaignCheckMinutes is how often to look for new campaigns while a
 	// listed game has nothing to mine and Twitch hides its campaign list.
 	CampaignCheckMinutes int `json:"campaign_check_minutes"`
+	// PreferredChannels is an ordered list of channel logins watched ahead
+	// of other channels streaming the same game.
+	PreferredChannels []string `json:"preferred_channels"`
+	// PreferredCheckMinutes is how often to look for preferred channels
+	// that went live since the channel list was last gathered.
+	PreferredCheckMinutes int `json:"preferred_check_minutes"`
 	// HideExpiredAfterHours is how long an ended campaign stays in the
 	// dashboard's inventory; 0 hides it as soon as it ends.
 	HideExpiredAfterHours int `json:"hide_expired_after_hours"`
@@ -148,6 +154,8 @@ func Defaults() Settings {
 		ConnectionQuality:      1,
 		RefreshIntervalMinutes: 30,
 		CampaignCheckMinutes:   5,
+		PreferredChannels:      []string{},
+		PreferredCheckMinutes:  30,
 		HideExpiredAfterHours:  24,
 		MiningHoursStart:       "08:00",
 		MiningHoursEnd:         "23:00",
@@ -159,6 +167,7 @@ func (s Settings) Clone() Settings {
 	out := s
 	out.GamesToWatch = append([]string{}, s.GamesToWatch...)
 	out.DropNameBlacklist = append([]string{}, s.DropNameBlacklist...)
+	out.PreferredChannels = append([]string{}, s.PreferredChannels...)
 	out.MiningBenefits = make(map[string]bool, len(s.MiningBenefits))
 	maps.Copy(out.MiningBenefits, s.MiningBenefits)
 	out.AlertEvents = make(map[string]bool, len(s.AlertEvents))
@@ -174,6 +183,11 @@ func (s Settings) AlertOn(event string) bool { return s.AlertEvents[event] }
 func (s *Settings) Normalize() error {
 	s.GamesToWatch = UniqueFold(s.GamesToWatch)
 	s.DropNameBlacklist = UniqueFold(s.DropNameBlacklist)
+	preferred, err := channelLogins(s.PreferredChannels)
+	if err != nil {
+		return err
+	}
+	s.PreferredChannels = preferred
 	if s.MiningBenefits == nil {
 		s.MiningBenefits = map[string]bool{}
 	}
@@ -191,6 +205,7 @@ func (s *Settings) Normalize() error {
 	s.ConnectionQuality = min(max(s.ConnectionQuality, 1), 6)
 	s.RefreshIntervalMinutes = min(max(s.RefreshIntervalMinutes, 5), 24*60)
 	s.CampaignCheckMinutes = min(max(s.CampaignCheckMinutes, 1), 24*60)
+	s.PreferredCheckMinutes = min(max(s.PreferredCheckMinutes, 1), 24*60)
 	s.HideExpiredAfterHours = min(max(s.HideExpiredAfterHours, 0), 90*24)
 	s.Proxy = strings.TrimSpace(s.Proxy)
 	if s.Proxy != "" {
@@ -301,6 +316,31 @@ func normalizeFlags(flags map[string]bool, known []string) map[string]bool {
 
 func isBenefitType(t string) bool { return slices.Contains(BenefitTypes, t) }
 
+var channelLoginPattern = regexp.MustCompile(`^[a-z0-9_]{1,25}$`)
+
+// channelLogins turns channel names, @names and channel page URLs into
+// lowercase logins, dropping blanks and duplicates.
+func channelLogins(values []string) ([]string, error) {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		login := strings.ToLower(strings.TrimSpace(v))
+		if i := strings.Index(login, "twitch.tv/"); i >= 0 {
+			login = login[i+len("twitch.tv/"):]
+			login, _, _ = strings.Cut(login, "/")
+			login, _, _ = strings.Cut(login, "?")
+		}
+		login = strings.TrimPrefix(login, "@")
+		if login == "" || slices.Contains(out, login) {
+			continue
+		}
+		if !channelLoginPattern.MatchString(login) {
+			return nil, fmt.Errorf("%q isn't a Twitch channel name", strings.TrimSpace(v))
+		}
+		out = append(out, login)
+	}
+	return out, nil
+}
+
 // UniqueFold trims entries, drops blanks and removes case-insensitive
 // duplicates while keeping the first spelling and the original order.
 func UniqueFold(values []string) []string {
@@ -345,6 +385,7 @@ func LoadStore(path string) (*Store, error) {
 	// The dashboard password is never dropped: that would leave the
 	// dashboard open.
 	repairs := []func(){
+		func() { s.PreferredChannels = nil },
 		func() { s.Proxy = "" },
 		func() { s.TelegramBotToken, s.TelegramChatID, s.DiscordWebhookURL = "", "", "" },
 		func() {

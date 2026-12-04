@@ -203,6 +203,21 @@
 							</label>
 						</div>
 						<div class="setting-group">
+							<h3 class="subhead">Preferred channels</h3>
+							<p class="hint" id="preferred-hint">One channel name per line, most preferred first. When one is live and earns drops for a game, it's watched before other channels of that game. Game order still comes first.</p>
+							<textarea id="preferred" rows="3" spellcheck="false" autocapitalize="off" placeholder="e.g. dima_wallhacks&#10;dima_aimbots" aria-describedby="preferred-hint"></textarea>
+							<div class="field-grid">
+								<label class="field">
+									<span>Check if they're live every</span>
+									<span class="unit-input">
+										<input type="number" id="preferred-check" min="1" max="1440" step="1">
+										<span class="unit">min</span>
+									</span>
+								</label>
+							</div>
+							<div class="row-end"><button type="button" id="preferred-save">Save</button></div>
+						</div>
+						<div class="setting-group">
 							<h3 class="subhead">Mining hours</h3>
 							<label class="toggle toggle-first">
 								<input type="checkbox" id="hours-enabled">
