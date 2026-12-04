@@ -24,6 +24,7 @@
 				<button class="tab" role="tab" data-tab="games" aria-selected="false">Games</button>
 				<button class="tab" role="tab" data-tab="inventory" aria-selected="false">Inventory</button>
 				<button class="tab" role="tab" data-tab="history" aria-selected="false">History</button>
+				<button class="tab" role="tab" data-tab="stats" aria-selected="false">Stats</button>
 				<button class="tab" role="tab" data-tab="settings" aria-selected="false">Settings</button>
 			</nav>
 			<div class="topbar-right">
@@ -169,6 +170,39 @@
 				<p class="hint" id="history-hint">Every drop TwitchMiner claims is kept here, newest first.</p>
 				<ul class="history-list" id="history"></ul>
 			</article>
+		</section>
+
+		<section id="tab-stats" class="tab-panel" role="tabpanel" hidden>
+			<div class="toolbar">
+				<div class="chips" id="stats-range" role="group" aria-label="Time range">
+					<button class="chip" data-days="7">7 days</button>
+					<button class="chip" data-days="30">30 days</button>
+					<button class="chip" data-days="0">All time</button>
+				</div>
+			</div>
+			<div class="stats-summary" id="stats-summary"></div>
+			<article class="panel stats-panel">
+				<div class="panel-head">
+					<h2>Watch time per day</h2>
+				</div>
+				<div class="stats-chart" id="stats-days"></div>
+			</article>
+			<div class="stats-columns">
+				<article class="panel stats-panel">
+					<div class="panel-head">
+						<h2>Games</h2>
+						<span class="small" id="stats-games-count"></span>
+					</div>
+					<ul class="stats-list" id="stats-games"></ul>
+				</article>
+				<article class="panel stats-panel">
+					<div class="panel-head">
+						<h2>Channels</h2>
+						<span class="small" id="stats-channels-count"></span>
+					</div>
+					<ul class="stats-list" id="stats-channels"></ul>
+				</article>
+			</div>
 		</section>
 
 		<section id="tab-settings" class="tab-panel" role="tabpanel" hidden>

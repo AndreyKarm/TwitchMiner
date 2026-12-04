@@ -17,7 +17,7 @@ var twitchDecode = twitch.Decode
 // testMiner returns a miner with only the policy set, enough for model code.
 func testMiner(s config.Settings) *Miner {
 	return &Miner{
-		policy: newPolicy(s), hours: s.MiningHours(), history: &claimHistory{},
+		policy: newPolicy(s), hours: s.MiningHours(), history: &claimHistory{}, stats: loadWatchStats(""),
 		campaigns: map[string]*Campaign{}, drops: map[string]*Drop{}, channels: map[string]*Channel{},
 	}
 }

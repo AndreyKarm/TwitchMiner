@@ -148,6 +148,10 @@ type Miner struct {
 	icons   *gameIcons
 	chats   chatFinder
 	history *claimHistory
+	stats   *watchStats
+	// pubsubStatus is the last PubSub status, for the metrics. The pool
+	// reports it under its own lock, so it's kept outside m.mu.
+	pubsubStatus atomic.Pointer[pubsub.Status]
 
 	// crashed is set when a panic ended the session.
 	crashed atomic.Bool
@@ -212,6 +216,7 @@ func New(settings *config.Store, h *twitch.HTTP, auth *twitch.Auth, ui UI, dataD
 		seen:           loadSeenCampaigns(filepath.Join(dataDir, "seen-campaigns.json")),
 		icons:          loadGameIcons(filepath.Join(dataDir, "game-icons.json")),
 		history:        loadClaimHistory(filepath.Join(dataDir, "claimed-drops.jsonl")),
+		stats:          loadWatchStats(filepath.Join(dataDir, "watch-time.json")),
 		stateCh:        make(chan struct{}, 1),
 		watchCh:        make(chan struct{}, 1),
 		watchRestart:   make(chan struct{}, 1),
@@ -239,6 +244,7 @@ func New(settings *config.Store, h *twitch.HTTP, auth *twitch.Auth, ui UI, dataD
 
 // Run mines until ctx ends, logging in again whenever the token is lost.
 func (m *Miner) Run(ctx context.Context) {
+	defer m.stats.save()
 	m.ui.Publish("paused", m.Paused())
 	m.ui.Publish("history", m.history.view())
 	m.applyMiningHours(time.Now())
@@ -246,6 +252,7 @@ func (m *Miner) Run(ctx context.Context) {
 	m.syncChatFinder(m.settings.Get())
 	go m.keepRunning(ctx, "dashboard updates", m.uiLoop)
 	go m.keepRunning(ctx, "mining hours", m.miningHoursLoop)
+	go m.keepRunning(ctx, "watch time", m.saveStatsLoop)
 	for ctx.Err() == nil {
 		err := m.auth.EnsureLogin(ctx, m.showLogin)
 		if err != nil {
@@ -294,6 +301,7 @@ func (m *Miner) runSession(ctx context.Context) {
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	pool := pubsub.New(m.http.WebsocketClient, m.auth.Token, func(s pubsub.Status) {
+		m.pubsubStatus.Store(&s)
 		m.ui.Publish("pubsub", s)
 	})
 	// PubSub refusing the token usually means it was revoked; ask Twitch, so
@@ -374,6 +382,7 @@ func (m *Miner) resetSession() {
 	m.endSession = nil
 	m.sctx = context.Background()
 	m.dirty = dirtyAll
+	m.pubsubStatus.Store(nil)
 	m.ui.Publish("pubsub", pubsub.Status{})
 	m.ui.Publish("checks", CheckSchedule{})
 }

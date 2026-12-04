@@ -158,7 +158,7 @@ const invFilter = Object.assign({ status: 'all', link: 'all', search: '' }, stor
 
 // ---------- tabs ----------
 
-const TABS = ['main', 'games', 'inventory', 'history', 'settings'];
+const TABS = ['main', 'games', 'inventory', 'history', 'stats', 'settings'];
 let activeTab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'main';
 
 function showTab(name, focus = false) {
@@ -168,6 +168,8 @@ function showTab(name, focus = false) {
 		btn.setAttribute('aria-selected', String(on));
 		btn.tabIndex = on ? 0 : -1;
 		if (on && focus) btn.focus();
+		// On a phone the tab row scrolls sideways; keep the current tab in it.
+		if (on && btn.offsetParent) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 	}
 	renderVisibility();
 	history.replaceState(null, '', name === 'main' ? location.pathname : `#${name}`);
@@ -191,6 +193,7 @@ function renderVisibility() {
 	$('#login-view').hidden = ok;
 	$('#tabs').hidden = !ok;
 	for (const name of TABS) $(`#tab-${name}`).hidden = !ok || activeTab !== name;
+	statsVisible(ok && activeTab === 'stats');
 }
 
 // ---------- status bar ----------
@@ -670,6 +673,161 @@ function renderHistory() {
 			h('time', { class: 'history-time', datetime: r.time, title: new Date(r.time).toLocaleString() }, fmtDay(new Date(r.time).getTime())),
 		);
 	}));
+}
+
+// ---------- stats ----------
+
+const stats = { days: storage.get('stats-days', 7), data: null, loading: false, shown: false };
+
+// fmtWatch shows a watch time in hours and minutes; long totals in hours.
+function fmtWatch(seconds) {
+	const mins = Math.round(seconds / 60);
+	if (mins < 60) return `${mins}m`;
+	const hrs = Math.floor(mins / 60);
+	return hrs >= 100 ? `${fmtNumber(hrs)}h` : `${hrs}h ${mins % 60}m`;
+}
+
+// dayDate turns a "2006-01-02" day into a local Date at midnight.
+const dayDate = (day) => {
+	const [y, m, d] = day.split('-').map(Number);
+	return new Date(y, m - 1, d);
+};
+
+const fmtShortDay = (day) => dayDate(day).toLocaleDateString([], { month: 'short', day: 'numeric' });
+
+function gameIcon(name) {
+	const key = name.toLowerCase();
+	const c = (state.inventory || []).find((c) => c.game_name?.toLowerCase() === key && safeURL(c.game_icon));
+	return c?.game_icon || savedIcon(name);
+}
+
+async function loadStats() {
+	if (stats.loading) return;
+	stats.loading = true;
+	try {
+		const res = await fetch(`/api/stats?days=${stats.days}`, { headers: { 'X-Requested-With': 'TwitchMiner' } });
+		if (res.status === 401) return signIn();
+		if (!res.ok) throw new Error(res.statusText);
+		stats.data = await res.json();
+		renderStats();
+	} catch (err) {
+		if (!stats.data) toast(`Couldn't load stats: ${err.message}`, true);
+	} finally {
+		stats.loading = false;
+	}
+}
+
+// statsVisible reloads the stats when the tab comes into view.
+function statsVisible(visible) {
+	if (visible && !stats.shown) loadStats();
+	stats.shown = visible;
+}
+
+setInterval(() => {
+	if (stats.shown && !document.hidden) loadStats();
+}, 60000);
+
+$('#stats-range').addEventListener('click', (e) => {
+	const chip = e.target.closest('.chip');
+	if (!chip) return;
+	stats.days = Number(chip.dataset.days);
+	storage.set('stats-days', stats.days);
+	renderStatsRange();
+	loadStats();
+});
+
+function renderStatsRange() {
+	for (const chip of document.querySelectorAll('#stats-range .chip')) {
+		chip.setAttribute('aria-pressed', String(Number(chip.dataset.days) === stats.days));
+	}
+}
+
+function renderStats() {
+	renderStatsRange();
+	const v = stats.data;
+	if (!v) return;
+	const tile = (value, label) => h('div', { class: 'stat-tile' },
+		h('span', { class: 'stat-value' }, value),
+		h('span', { class: 'stat-label' }, label));
+	$('#stats-summary').replaceChildren(
+		tile(fmtWatch(v.seconds), 'watched'),
+		tile(fmtNumber(v.drops), v.drops === 1 ? 'drop claimed' : 'drops claimed'),
+		tile(fmtNumber(v.games.length), v.games.length === 1 ? 'game' : 'games'),
+		tile(fmtNumber(v.channels.length), v.channels.length === 1 ? 'channel' : 'channels'),
+	);
+	renderStatsChart(v.days || []);
+
+	$('#stats-games-count').textContent = v.games.length ? plural(v.games.length, 'game') : '';
+	const topGame = Math.max(1, ...v.games.map((g) => g.seconds));
+	$('#stats-games').replaceChildren(...(v.games.length
+		? v.games.map((g) => statsRow(
+			thumb(gameIcon(g.game), 'thumb thumb-sm', 30, 40),
+			h('span', { class: 'stats-name', title: g.game }, g.game),
+			g.drops ? plural(g.drops, 'drop') : null,
+			g.seconds, topGame))
+		: [h('li', null, emptyState('Nothing watched yet', 'Games appear here once the miner has watched them.'))]));
+
+	$('#stats-channels-count').textContent = v.channels.length ? plural(v.channels.length, 'channel') : '';
+	const topChannel = Math.max(1, ...v.channels.map((c) => c.seconds));
+	$('#stats-channels').replaceChildren(...(v.channels.length
+		? v.channels.map((c) => statsRow(
+			null,
+			h('a', { class: 'stats-name', href: `https://www.twitch.tv/${encodeURIComponent(c.channel)}`, target: '_blank', rel: 'noopener noreferrer', title: c.channel }, c.name || c.channel),
+			(c.games || []).join(', ') || null,
+			c.seconds, topChannel))
+		: [h('li', null, emptyState('Nothing watched yet', 'Channels appear here once the miner has watched them.'))]));
+}
+
+function statsRow(icon, name, meta, seconds, top) {
+	return h('li', { class: icon ? 'stats-row' : 'stats-row no-icon' },
+		icon,
+		h('div', { class: 'stats-body' },
+			h('div', { class: 'stats-line' }, name, h('span', { class: 'stats-time' }, fmtWatch(seconds))),
+			meta ? h('span', { class: 'stats-meta', title: meta }, meta) : null,
+			h('span', { class: 'stats-bar', 'aria-hidden': 'true' },
+				h('span', { style: { width: `${Math.max(1, (seconds / top) * 100).toFixed(1)}%` } }))),
+	);
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs, ...children) {
+	const el = document.createElementNS(SVG_NS, tag);
+	for (const [k, val] of Object.entries(attrs || {})) el.setAttribute(k, val);
+	for (const child of children) if (child) el.append(child);
+	return el;
+}
+
+// renderStatsChart draws one bar per day. Each bar's tooltip has the day,
+// the time watched and the drops claimed.
+function renderStatsChart(days) {
+	const root = $('#stats-days');
+	if (!days.length || days.every((d) => !d.seconds)) {
+		root.replaceChildren(emptyState('No watch time in this range', 'The chart fills in as the miner watches streams.'));
+		return;
+	}
+	const top = Math.max(...days.map((d) => d.seconds));
+	const width = days.length * 10;
+	const height = 100;
+	const gap = days.length > 60 ? 0 : 2;
+	const today = new Date().toDateString();
+	const bars = days.map((d, i) => {
+		const hgt = d.seconds ? Math.max(1, (d.seconds / top) * height) : 0;
+		const tip = `${dayDate(d.day).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}: ${fmtWatch(d.seconds)}${d.drops ? `, ${plural(d.drops, 'drop')}` : ''}`;
+		return svg('g', { class: dayDate(d.day).toDateString() === today ? 'bar today' : 'bar' },
+			svg('title', null, document.createTextNode(tip)),
+			svg('rect', { class: 'bar-hit', x: i * 10, y: 0, width: 10, height }),
+			hgt ? svg('rect', { class: 'bar-fill', x: i * 10 + gap / 2, y: height - hgt, width: 10 - gap, height: hgt }) : null);
+	});
+	const chart = svg('svg', { viewBox: `0 0 ${width} ${height}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `Watch time per day, up to ${fmtWatch(top)} a day` }, ...bars);
+	const mid = days[Math.floor((days.length - 1) / 2)];
+	root.replaceChildren(
+		h('div', { class: 'chart-top' }, h('span', null, `${fmtWatch(top)} max`)),
+		h('div', { class: 'chart-plot' }, chart),
+		h('div', { class: 'chart-axis' },
+			h('span', null, fmtShortDay(days[0].day)),
+			days.length > 2 ? h('span', null, fmtShortDay(mid.day)) : null,
+			h('span', null, fmtShortDay(days.at(-1).day))),
+	);
 }
 
 // ---------- settings ----------

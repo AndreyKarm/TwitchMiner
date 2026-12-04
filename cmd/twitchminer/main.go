@@ -57,6 +57,7 @@ func run() error {
 	tray := flag.Bool("tray", trayAvailable && os.Getenv("TWITCHMINER_NO_TRAY") == "", "show a system tray icon (Windows only)")
 	hosts := flag.String("hosts", os.Getenv("TWITCHMINER_HOSTS"), "comma-separated extra host names the dashboard answers to, such as a reverse proxy's")
 	password := flag.String("password", os.Getenv("TWITCHMINER_PASSWORD"), "dashboard password (overrides the one set in the dashboard)")
+	metricsToken := flag.String("metrics-token", os.Getenv("TWITCHMINER_METRICS_TOKEN"), "bearer token that lets Prometheus read /metrics when the dashboard has a password")
 	verbose := flag.Bool("v", false, "verbose logging")
 	version := flag.Bool("version", false, "print the version and exit")
 	healthcheck := flag.Bool("healthcheck", false, "check that a running dashboard on -addr responds, then exit")
@@ -110,7 +111,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	handler := web.NewServer(hub, m, settings, web.Options{DataDir: *dataDir, AllowedHosts: splitList(*hosts)})
+	handler := web.NewServer(hub, m, settings, web.Options{
+		DataDir: *dataDir, AllowedHosts: splitList(*hosts), MetricsToken: strings.TrimSpace(*metricsToken),
+	})
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {

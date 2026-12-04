@@ -23,6 +23,7 @@ services:
       TWITCHMINER_PASSWORD: ${TWITCHMINER_PASSWORD:-}
       # Extra host names for the dashboard, such as a reverse proxy's.
       TWITCHMINER_HOSTS: ${TWITCHMINER_HOSTS:-}
+      TWITCHMINER_METRICS_TOKEN: ${TWITCHMINER_METRICS_TOKEN:-}
       # Time zone for mining hours, for example Europe/Berlin. Empty is UTC.
       TZ: ${TZ:-}
     restart: unless-stopped

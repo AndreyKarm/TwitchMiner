@@ -1450,6 +1450,187 @@ a.campaign-title:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* ---------- stats ---------- */
+
+.stats-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin-bottom: 1.25rem;
+  background: var(--border);
+  border: 1px solid var(--border);
+}
+
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.9rem 1rem;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.stat-value {
+  font-size: 1.45rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.stats-panel {
+  margin-bottom: 1.25rem;
+}
+
+.stats-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.stats-columns .stats-panel {
+  margin-bottom: 0;
+}
+
+.stats-chart {
+  margin-top: 0.75rem;
+}
+
+.chart-top,
+.chart-axis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-plot {
+  height: 10rem;
+  margin: 0.3rem 0;
+  border-bottom: 1px solid var(--border-strong);
+  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--border) calc(25% - 1px) 25%);
+}
+
+.chart-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.chart-plot .bar-hit {
+  fill: transparent;
+}
+
+.chart-plot .bar-fill {
+  fill: var(--faint);
+}
+
+.chart-plot .bar:hover .bar-fill {
+  fill: var(--text);
+}
+
+/* Today is the day still filling in. */
+.chart-plot .bar.today .bar-fill {
+  fill: var(--primary);
+}
+
+.stats-list {
+  list-style: none;
+  margin-top: 0.5rem;
+}
+
+.stats-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.stats-row:first-child {
+  border-top: none;
+}
+
+.stats-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.stats-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.stats-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+a.stats-name {
+  text-decoration: none;
+}
+
+a.stats-name:hover {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.stats-time {
+  flex: none;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.stats-bar {
+  display: block;
+  height: 4px;
+  background: var(--surface-3);
+}
+
+.stats-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--faint);
+}
+
+@media (max-width: 760px) {
+  .stats-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stats-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stats-columns .stats-panel + .stats-panel {
+    margin-top: 0;
+  }
+}
+
 /* ---------- settings ---------- */
 
 /* Two fixed columns, each a stack, so short panels don't leave holes the

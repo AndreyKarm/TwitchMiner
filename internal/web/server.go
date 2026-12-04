@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,8 @@ type Server struct {
 	mux      *http.ServeMux
 	gate     *gate
 	hosts    []string
+	// metricsToken, when set, opens /metrics to requests that send it.
+	metricsToken string
 }
 
 // Options configures the dashboard server.
@@ -38,6 +41,9 @@ type Options struct {
 	// AllowedHosts are extra host names the dashboard answers to, beyond IP
 	// addresses and local names, such as a reverse proxy's public name.
 	AllowedHosts []string
+	// MetricsToken lets Prometheus read /metrics with a bearer token when
+	// the dashboard has a password.
+	MetricsToken string
 }
 
 // NewServer builds the dashboard routes.
@@ -49,6 +55,8 @@ func NewServer(hub *Hub, m *miner.Miner, settings *config.Store, opts Options) *
 		mux:      http.NewServeMux(),
 		gate:     newGate(settings, opts.DataDir),
 		hosts:    opts.AllowedHosts,
+
+		metricsToken: opts.MetricsToken,
 	}
 	static, _ := fs.Sub(staticFiles, "static")
 
@@ -84,6 +92,8 @@ func NewServer(hub *Hub, m *miner.Miner, settings *config.Store, opts Options) *
 		}
 		writeJSON(w, status, h)
 	})
+	s.mux.HandleFunc("GET /metrics", s.metrics)
+	s.mux.HandleFunc("GET /api/stats", s.stats)
 	s.mux.HandleFunc("GET /api/events", s.events)
 	s.mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.settings.Get().Public())
@@ -131,7 +141,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"with -hosts %s (or TWITCHMINER_HOSTS=%s).\n", r.Host, hostName(r.Host), hostName(r.Host))
 		return
 	}
-	if !openPath(r.URL.Path) && !s.gate.allowed(r) {
+	if !openPath(r.URL.Path) && !s.gate.allowed(r) && !s.metricsTokenOK(r) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in to the dashboard first"})
 		} else {
@@ -179,6 +189,13 @@ func (s *Server) historyCSV(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	cw.Flush()
+}
+
+// stats sums up watch time and claims for the Stats tab: ?days=7 for the
+// last week, today included, or 0 (the default) for all time.
+func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
+	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+	writeJSON(w, http.StatusOK, s.miner.Stats(min(max(days, 0), 100*365)))
 }
 
 // csvCell keeps a spreadsheet from running text that starts like a formula.

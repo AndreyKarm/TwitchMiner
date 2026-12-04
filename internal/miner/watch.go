@@ -42,12 +42,17 @@ func (m *Miner) watchLoop(ctx context.Context) {
 			continue
 		}
 		stream := ch.stream
+		login, name, game := ch.Login, ch.Name(), ""
+		if stream.Game != nil {
+			game = stream.Game.Name
+		}
 		m.mu.Unlock()
 
 		started := time.Now()
 		ok := m.sendWatch(ctx, ch, stream)
 		if ok {
 			fails = 0
+			m.stats.record(time.Now(), game, login, name)
 		} else {
 			fails++
 			slog.Debug("watch request failed", "channel", ch.Login, "failures", fails)

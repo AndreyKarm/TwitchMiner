@@ -124,6 +124,10 @@ offered by its channels, so it won't be found again.
 - **History** lists every drop TwitchMiner has claimed, newest first, with its game,
   campaign and the channel that earned it. **Download CSV** exports them all for a
   spreadsheet. The history is kept in `data/claimed-drops.jsonl`.
+- **Stats** shows how long TwitchMiner has watched over the last 7 days, 30 days or
+  all time: the total, drops claimed, a bar per day (today's in pink), and the time
+  per game and per channel. Watch time counts only while Twitch accepts the
+  miner's watch requests, and is kept per day in `data/watch-time.json`.
 - **Settings** chooses which reward types count, ignores drops by name, picks
   preferred and blocked channels, sets how
   often to reload the inventory and look for new campaigns, how long ended campaigns
@@ -228,6 +232,35 @@ alerting, so you only hear about new ones. Campaign alerts only cover campaigns
 Twitch shows this login (see [Log in](#log-in)). Logging out yourself doesn't send a
 login alert.
 
+### Prometheus
+
+`/metrics` serves metrics in the Prometheus text format:
+
+- `twitchminer_state{state="..."}`: 1 for the current state (the same states as
+  `/healthz`), 0 for the others.
+- `twitchminer_watch_seconds_total{game}` and
+  `twitchminer_channel_watch_seconds_total{channel}`: all-time watch time.
+- `twitchminer_drops_claimed_total{game}`: drops claimed, from the history.
+- `twitchminer_drop_progress_ratio` and `twitchminer_drop_remaining_minutes`, with
+  `game` and `drop` labels, for the drop being mined.
+- `twitchminer_inventory_last_success_timestamp_seconds`,
+  `twitchminer_pubsub_connections`, `twitchminer_pubsub_connections_wanted` and
+  `twitchminer_info{version}`.
+
+Without a dashboard password, `/metrics` is as open as the dashboard. With one, it
+needs a signed-in browser or a token: start TwitchMiner with
+`TWITCHMINER_METRICS_TOKEN` (or `-metrics-token`) and have Prometheus send it. The
+token opens `/metrics` and nothing else.
+
+```yaml
+scrape_configs:
+  - job_name: twitchminer
+    authorization:
+      credentials: your-metrics-token
+    static_configs:
+      - targets: ["localhost:8080"]
+```
+
 ## Docker
 
 Each release publishes a multi-arch image (amd64 and arm64) to GitHub's container
@@ -252,6 +285,7 @@ services:
     environment:
       TWITCHMINER_PASSWORD: ${TWITCHMINER_PASSWORD:-}
       TWITCHMINER_HOSTS: ${TWITCHMINER_HOSTS:-}
+      TWITCHMINER_METRICS_TOKEN: ${TWITCHMINER_METRICS_TOKEN:-}
       TZ: ${TZ:-}
     restart: unless-stopped
     stop_grace_period: 15s
@@ -283,7 +317,8 @@ The dashboard is at <http://localhost:8080>, and settings and the login are kept
 `./data`. Both compose files read `TWITCHMINER_PORT` for another host port, for
 example `TWITCHMINER_PORT=8091 docker compose up -d`, and `TWITCHMINER_DATA_DIR` for
 another data folder; `compose.image.yaml` also reads `TWITCHMINER_TAG` to pin a
-release. They also pass on `TWITCHMINER_PASSWORD`, `TWITCHMINER_HOSTS` and `TZ`
+release. They also pass on `TWITCHMINER_PASSWORD`, `TWITCHMINER_HOSTS`,
+`TWITCHMINER_METRICS_TOKEN` and `TZ`
 when they're set, for example in a `.env` file next to the compose file. Run
 `docker compose logs -f` to follow the log and `docker compose down` to stop it.
 
