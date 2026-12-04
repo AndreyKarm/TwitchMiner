@@ -149,6 +149,7 @@ const state = {
 	games: [],
 	pubsub: null,
 	version: '',
+	update: null,
 	history: { recent: [], total: 0 },
 	schedule: null,
 };
@@ -743,6 +744,7 @@ function renderSettings(force = false) {
 	setField('#hours-start', s.mining_hours_start);
 	setField('#hours-end', s.mining_hours_end);
 	$('#hours-enabled').checked = s.mining_hours_enabled;
+	$('#check-updates').checked = s.check_updates !== false;
 	renderPassword();
 
 	$('#alert-events').replaceChildren(
@@ -946,6 +948,32 @@ function renderOutdated() {
 	);
 }
 
+// ---------- new version ----------
+
+// renderUpdate announces a newer release until it's dismissed in this
+// browser; the next release shows again.
+function renderUpdate() {
+	const rel = state.update;
+	const el = $('#update');
+	el.hidden = !rel || state.settings?.check_updates === false || storage.get('dismissed-update', '') === rel.version;
+	if (el.hidden) return;
+	const url = /^https:\/\/github\.com\//.test(rel.url || '') ? rel.url : RELEASES_URL;
+	el.replaceChildren(
+		h('span', null,
+			h('strong', null, `TwitchMiner ${rel.version} is available. `),
+			`You're running ${state.version}. `,
+			h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, 'See what\'s new and download')),
+		h('button', {
+			type: 'button',
+			class: 'btn-ghost small-btn',
+			onclick: () => {
+				storage.set('dismissed-update', rel.version);
+				renderUpdate();
+			},
+		}, 'Dismiss'),
+	);
+}
+
 // ---------- campaign checks ----------
 
 // renderChecks shows when campaigns were last loaded and when the next
@@ -989,6 +1017,8 @@ $('#check-now').addEventListener('click', checkNow);
 
 $('#allow-unlinked').addEventListener('change', (e) => saveSettings({ allow_unlinked_campaigns: e.target.checked }));
 $('#skip-late').addEventListener('change', (e) => saveSettings({ skip_unfinishable_drops: e.target.checked }));
+$('#check-updates').addEventListener('change', (e) =>
+	saveSettings({ check_updates: e.target.checked }, e.target.checked ? 'Checking for new versions' : 'Not checking for new versions'));
 
 $('#blacklist-save').addEventListener('click', () => {
 	const lines = $('#blacklist').value.split('\n');
@@ -1449,7 +1479,7 @@ comboInput.addEventListener('keydown', (e) => {
 const renderers = {
 	status: renderStatus,
 	login: renderLogin,
-	settings: () => { renderSettings(); renderGamesTab(); renderWanted(); renderProgress(); },
+	settings: () => { renderSettings(); renderGamesTab(); renderWanted(); renderProgress(); renderUpdate(); },
 	channels: renderChannels,
 	inventory: () => { renderInventory(); renderGamesTab(); },
 	progress: () => { renderProgress(); renderWanted(); renderStatus(); },
@@ -1460,6 +1490,7 @@ const renderers = {
 	paused: renderPaused,
 	checks: renderChecks,
 	outdated: renderOutdated,
+	update: renderUpdate,
 	telegram_chats: renderTelegramChats,
 	pubsub: renderPubsub,
 	version: () => { $('#version').textContent = `TwitchMiner ${state.version}`; },

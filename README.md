@@ -166,6 +166,11 @@ TwitchMiner looks after itself while it runs:
   app. If mining itself hit the error, mining restarts after 30 seconds.
 - When Twitch changes something TwitchMiner relies on, the dashboard shows a "needs
   an update" banner with a link to the latest release, and you get an alert.
+- Twice a day it asks GitHub whether a newer release is out, and if so the
+  dashboard shows a notice with a link to it. **Dismiss** hides it in that browser
+  until the next release. Turn this off in **Settings → Checks & connection →
+  Check for new versions**. Builds from source without a release version don't
+  check.
 
 ### Dashboard access
 

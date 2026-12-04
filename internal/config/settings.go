@@ -64,6 +64,8 @@ type Settings struct {
 	// HideExpiredAfterHours is how long an ended campaign stays in the
 	// dashboard's inventory; 0 hides it as soon as it ends.
 	HideExpiredAfterHours int `json:"hide_expired_after_hours"`
+	// CheckUpdates looks for newer TwitchMiner releases on GitHub.
+	CheckUpdates bool `json:"check_updates"`
 	// Proxy is an optional http(s) or socks5 proxy URL.
 	Proxy string `json:"proxy"`
 	// PriorityEndingSoonest orders the listed games by their soonest-ending
@@ -167,6 +169,7 @@ func Defaults() Settings {
 		PreferredCheckMinutes:  30,
 		BlockedChannels:        []string{},
 		WebhookFormat:          WebhookJSON,
+		CheckUpdates:           true,
 		HideExpiredAfterHours:  24,
 		MiningHoursStart:       "08:00",
 		MiningHoursEnd:         "23:00",

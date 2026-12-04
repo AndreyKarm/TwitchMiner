@@ -26,6 +26,7 @@ import (
 	"github.com/AndreyKarm/TwitchMiner/internal/config"
 	"github.com/AndreyKarm/TwitchMiner/internal/miner"
 	"github.com/AndreyKarm/TwitchMiner/internal/twitch"
+	"github.com/AndreyKarm/TwitchMiner/internal/update"
 	"github.com/AndreyKarm/TwitchMiner/internal/web"
 )
 
@@ -130,6 +131,15 @@ func run() error {
 		rival <- err
 		stop()
 	})
+	updates := &update.Checker{
+		Current:   config.Version,
+		UserAgent: "TwitchMiner/" + config.Version,
+		Enabled:   func() bool { return settings.Get().CheckUpdates },
+		Proxy:     func() string { return settings.Get().Proxy },
+		Publish:   func(r *update.Release) { hub.Publish("update", r) },
+		Print:     hub.Print,
+	}
+	go updates.Run(ctx)
 	done := make(chan struct{})
 	go func() {
 		m.Run(ctx)

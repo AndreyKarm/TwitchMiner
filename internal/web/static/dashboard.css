@@ -700,6 +700,26 @@ input[type="checkbox"] {
   font-weight: 700;
 }
 
+/* News rather than a problem: neutral, with the pink bar for its link. */
+.banner-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  border-color: var(--border);
+  border-left-color: var(--primary);
+  background: var(--surface);
+}
+
+.banner-info strong {
+  color: var(--text);
+}
+
+.banner-info a {
+  color: var(--primary);
+}
+
 /* ---------- layout ---------- */
 
 .grid {
