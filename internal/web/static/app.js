@@ -689,14 +689,17 @@ const ALERT_EVENTS = [
 ];
 
 async function saveSettings(patch, message) {
+	let saved = true;
 	try {
 		state.settings = await api('/api/settings', patch);
 		if (message) toast(message);
 	} catch (err) {
+		saved = false;
 		if (err.data?.settings) state.settings = err.data.settings;
 		toast(err.message, true);
 	}
-	renderSettings(true);
+	// After a refused save, fields still being edited keep what was typed.
+	renderSettings(saved);
 	renderGamesTab();
 }
 
@@ -730,6 +733,7 @@ function renderSettings(force = false) {
 	setField('#blacklist', s.drop_name_blacklist.join('\n'));
 	setField('#preferred', (s.preferred_channels ?? []).join('\n'));
 	setField('#preferred-check', s.preferred_check_minutes);
+	setField('#blocked', (s.blocked_channels ?? []).join('\n'));
 	setField('#refresh', s.minimum_refresh_interval_minutes);
 	setField('#campaign-check', s.campaign_check_minutes);
 	setField('#hide-expired', s.hide_expired_after_hours);
@@ -776,7 +780,7 @@ function renderSettings(force = false) {
 	$('#discord-clear').disabled = !s.discord_configured;
 }
 
-for (const sel of ['#blacklist', '#preferred', '#preferred-check', '#refresh', '#campaign-check', '#quality', '#proxy', '#telegram-chat', '#hours-start', '#hours-end']) {
+for (const sel of ['#blacklist', '#preferred', '#preferred-check', '#blocked','#refresh', '#campaign-check', '#quality', '#proxy', '#telegram-chat', '#hours-start', '#hours-end']) {
 	$(sel).addEventListener('input', (e) => { e.target.dataset.dirty = '1'; });
 }
 
@@ -988,6 +992,9 @@ $('#preferred-save').addEventListener('click', () => {
 		preferred_check_minutes: check,
 	}, 'Preferred channels saved');
 });
+
+$('#blocked-save').addEventListener('click', () =>
+	saveSettings({ blocked_channels: $('#blocked').value.split('\n') }, 'Blocked channels saved'));
 
 $('#connection-save').addEventListener('click', () => {
 	const refresh = Number($('#refresh').value);

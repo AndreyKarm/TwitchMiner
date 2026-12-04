@@ -125,7 +125,7 @@ offered by its channels, so it won't be found again.
   campaign and the channel that earned it. **Download CSV** exports them all for a
   spreadsheet. The history is kept in `data/claimed-drops.jsonl`.
 - **Settings** chooses which reward types count, ignores drops by name, picks
-  preferred channels, sets how
+  preferred and blocked channels, sets how
   often to reload the inventory and look for new campaigns, how long ended campaigns
   stay in Inventory, sets campaign alerts, sets a proxy, and sets a dashboard
   password.
@@ -137,6 +137,9 @@ offered by its channels, so it won't be found again.
     gathered, and checked for having gone live every 30 minutes by default (set it
     next to the list). When one has, campaigns are reloaded so its drops are found,
     and the miner switches to it.
+  - **Blocked channels** are never watched, even when one is the only channel
+    live for a campaign; the campaign then waits for another channel. A channel
+    can't be both preferred and blocked.
   - A drop that needs more watching than the time left before it ends is marked
     **won't finish** in the queue and Inventory, and the console says so once.
     Turn on **Skip drops that can't finish in time** to skip such drops and mine

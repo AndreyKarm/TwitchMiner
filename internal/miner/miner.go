@@ -61,6 +61,8 @@ type policy struct {
 	// preferredEvery is how often preferred channels are checked for going
 	// live.
 	preferredEvery time.Duration
+	// blocked holds the channel logins that are never watched.
+	blocked []string
 	// expiredShownFor is how long an ended campaign stays on the dashboard.
 	expiredShownFor time.Duration
 }
@@ -79,6 +81,7 @@ func newPolicy(s config.Settings) policy {
 		checkMinutes:    s.CampaignCheckMinutes,
 		preferred:       s.PreferredChannels,
 		preferredEvery:  time.Duration(s.PreferredCheckMinutes) * time.Minute,
+		blocked:         s.BlockedChannels,
 		expiredShownFor: time.Duration(s.HideExpiredAfterHours) * time.Hour,
 	}
 }
@@ -95,7 +98,8 @@ func (p policy) sameMining(o policy) bool {
 		p.keywordKey == o.keywordKey &&
 		p.allowUnlinked == o.allowUnlinked &&
 		p.skipLate == o.skipLate &&
-		slices.Equal(p.preferred, o.preferred)
+		slices.Equal(p.preferred, o.preferred) &&
+		slices.Equal(p.blocked, o.blocked)
 }
 
 // gamesAdded reports whether next lists a game that prev doesn't.
@@ -866,6 +870,7 @@ func (m *Miner) fetchChannels(ctx context.Context) {
 	nextHour := time.Now().Add(time.Hour)
 
 	m.mu.Lock()
+	blocked := m.policy.blocked
 	known := m.channels
 	m.channels = map[string]*Channel{}
 	m.channelOrder = nil
@@ -912,7 +917,8 @@ func (m *Miner) fetchChannels(ctx context.Context) {
 	var added []*Channel
 	addedSeen := map[string]bool{}
 	for _, ch := range slices.Concat(aclNew, directory, preferred) {
-		if known[ch.ID] == nil && !addedSeen[ch.ID] {
+		// Blocked channels would only take up channel slots and ban lookups.
+		if known[ch.ID] == nil && !addedSeen[ch.ID] && !isBlocked(blocked, ch.Login) {
 			addedSeen[ch.ID] = true
 			added = append(added, ch)
 		}
@@ -1090,7 +1096,8 @@ func (m *Miner) wantedIndexLocked(g *Game) int {
 // canWatchLocked reports whether ch is online, hasn't banned the viewer and
 // progresses a campaign of a wanted game.
 func (m *Miner) canWatchLocked(ch *Channel) bool {
-	if m.idleLocked() || len(m.wanted) == 0 || !ch.Online() || ch.Banned(time.Now()) {
+	if m.idleLocked() || len(m.wanted) == 0 || !ch.Online() || ch.Banned(time.Now()) ||
+		isBlocked(m.policy.blocked, ch.Login) {
 		return false
 	}
 	for _, c := range m.inventory {
@@ -1099,6 +1106,11 @@ func (m *Miner) canWatchLocked(ch *Channel) bool {
 		}
 	}
 	return false
+}
+
+// isBlocked reports whether login is on the blocklist.
+func isBlocked(blocked []string, login string) bool {
+	return slices.ContainsFunc(blocked, func(b string) bool { return strings.EqualFold(b, login) })
 }
 
 // priority ranks a channel by its game's position in the wanted list.

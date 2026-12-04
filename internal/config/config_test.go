@@ -303,6 +303,24 @@ func TestPreferredChannelsNormalized(t *testing.T) {
 	}
 }
 
+func TestBlockedChannels(t *testing.T) {
+	st, err := LoadStore(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := st.Patch([]byte(`{"blocked_channels":["@Spammer","spammer","twitch.tv/other"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"spammer", "other"}; !slices.Equal(s.BlockedChannels, want) {
+		t.Fatalf("blocked = %v, want %v", s.BlockedChannels, want)
+	}
+	_, err = st.Patch([]byte(`{"preferred_channels":["Other"]}`))
+	if err == nil || !strings.Contains(err.Error(), "other") {
+		t.Fatalf("a channel both preferred and blocked should be refused by name, got %v", err)
+	}
+}
+
 func TestLoadStoreRepairsBadPreferredChannels(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	if err := os.WriteFile(path, []byte(`{"preferred_channels":["bad name!"],"proxy":"http://host:8080"}`), 0o600); err != nil {

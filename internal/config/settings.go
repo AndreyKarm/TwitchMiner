@@ -59,6 +59,8 @@ type Settings struct {
 	// PreferredCheckMinutes is how often to look for preferred channels
 	// that went live since the channel list was last gathered.
 	PreferredCheckMinutes int `json:"preferred_check_minutes"`
+	// BlockedChannels lists channel logins that are never watched.
+	BlockedChannels []string `json:"blocked_channels"`
 	// HideExpiredAfterHours is how long an ended campaign stays in the
 	// dashboard's inventory; 0 hides it as soon as it ends.
 	HideExpiredAfterHours int `json:"hide_expired_after_hours"`
@@ -156,6 +158,7 @@ func Defaults() Settings {
 		CampaignCheckMinutes:   5,
 		PreferredChannels:      []string{},
 		PreferredCheckMinutes:  30,
+		BlockedChannels:        []string{},
 		HideExpiredAfterHours:  24,
 		MiningHoursStart:       "08:00",
 		MiningHoursEnd:         "23:00",
@@ -168,6 +171,7 @@ func (s Settings) Clone() Settings {
 	out.GamesToWatch = append([]string{}, s.GamesToWatch...)
 	out.DropNameBlacklist = append([]string{}, s.DropNameBlacklist...)
 	out.PreferredChannels = append([]string{}, s.PreferredChannels...)
+	out.BlockedChannels = append([]string{}, s.BlockedChannels...)
 	out.MiningBenefits = make(map[string]bool, len(s.MiningBenefits))
 	maps.Copy(out.MiningBenefits, s.MiningBenefits)
 	out.AlertEvents = make(map[string]bool, len(s.AlertEvents))
@@ -188,6 +192,16 @@ func (s *Settings) Normalize() error {
 		return err
 	}
 	s.PreferredChannels = preferred
+	blocked, err := channelLogins(s.BlockedChannels)
+	if err != nil {
+		return err
+	}
+	s.BlockedChannels = blocked
+	for _, login := range blocked {
+		if slices.Contains(preferred, login) {
+			return fmt.Errorf("%s can't be both preferred and blocked", login)
+		}
+	}
 	if s.MiningBenefits == nil {
 		s.MiningBenefits = map[string]bool{}
 	}
@@ -385,7 +399,7 @@ func LoadStore(path string) (*Store, error) {
 	// The dashboard password is never dropped: that would leave the
 	// dashboard open.
 	repairs := []func(){
-		func() { s.PreferredChannels = nil },
+		func() { s.PreferredChannels, s.BlockedChannels = nil, nil },
 		func() { s.Proxy = "" },
 		func() { s.TelegramBotToken, s.TelegramChatID, s.DiscordWebhookURL = "", "", "" },
 		func() {

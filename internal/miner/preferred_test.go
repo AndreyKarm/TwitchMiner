@@ -49,6 +49,28 @@ func TestPreferredChannelRanksFirstWithinItsGame(t *testing.T) {
 	}
 }
 
+func TestBlockedChannelIsNeverWatched(t *testing.T) {
+	s := config.Defaults()
+	s.BlockedChannels = []string{"spammer"}
+	m := testMiner(s)
+	g := testCampaign(m, "Tarkov", dropSpec{id: "t", name: "T", minutes: 30}).Game
+	m.wanted = []*Game{g}
+
+	blocked := liveChannel("1", "Spammer", g, true)
+	other := liveChannel("2", "other", g, false)
+	if m.canWatchLocked(blocked) {
+		t.Error("a blocked channel must not be watchable, even from a campaign's allow list")
+	}
+	m.watching = other
+	if m.shouldSwitchLocked(blocked) && m.canWatchLocked(blocked) {
+		t.Error("should never switch to a blocked channel")
+	}
+	m.watching = blocked
+	if !m.shouldSwitchLocked(other) {
+		t.Error("should leave a channel that became blocked")
+	}
+}
+
 func TestNewlyLivePreferredTriggersOneReload(t *testing.T) {
 	s := config.Defaults()
 	s.GamesToWatch = []string{"Tarkov"}

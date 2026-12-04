@@ -218,6 +218,12 @@
 							<div class="row-end"><button type="button" id="preferred-save">Save</button></div>
 						</div>
 						<div class="setting-group">
+							<h3 class="subhead">Blocked channels</h3>
+							<p class="hint" id="blocked-hint">One channel name per line. These channels are never watched, even when they're the only ones live for a campaign.</p>
+							<textarea id="blocked" rows="3" spellcheck="false" autocapitalize="off" placeholder="e.g. some_streamer" aria-describedby="blocked-hint"></textarea>
+							<div class="row-end"><button type="button" id="blocked-save">Save</button></div>
+						</div>
+						<div class="setting-group">
 							<h3 class="subhead">Mining hours</h3>
 							<label class="toggle toggle-first">
 								<input type="checkbox" id="hours-enabled">

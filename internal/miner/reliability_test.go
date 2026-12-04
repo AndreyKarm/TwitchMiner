@@ -37,6 +37,7 @@ func TestOnlyMiningSettingsRestartMining(t *testing.T) {
 		"ignore":   func(s *config.Settings) { s.DropNameBlacklist = []string{"skin"} },
 		"unlinked": func(s *config.Settings) { s.AllowUnlinkedCampaigns = true },
 		"channels": func(s *config.Settings) { s.PreferredChannels = []string{"cooldee__"} },
+		"blocked":  func(s *config.Settings) { s.BlockedChannels = []string{"spammer"} },
 	} {
 		s := base.Clone()
 		change(&s)
